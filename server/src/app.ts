@@ -93,7 +93,7 @@ export async function buildApp({ config, db, logger = false }: BuildOptions): Pr
     await app.register(fastifyStatic, {
       root: config.staticDir,
       wildcard: false,
-      // 带指纹的文件长期缓存；index.html 和 sw.js 每次都检查更新
+      // 带指纹的文件长期缓存；index.html 等每次都检查更新
       setHeaders(reply, filePath) {
         if (/[\\/]assets[\\/]/.test(filePath)) reply.header('Cache-Control', 'public, max-age=31536000, immutable');
         else reply.header('Cache-Control', 'no-cache');
@@ -104,6 +104,11 @@ export async function buildApp({ config, db, logger = false }: BuildOptions): Pr
   app.setNotFoundHandler((req, reply) => {
     if (req.url.startsWith('/api/') || !config.staticDir || !['GET', 'HEAD'].includes(req.method)) {
       return reply.status(404).send({ error: '找不到这个页面' });
+    }
+    // 找不到的脚本、图片等文件直接说没有，不要拿网页顶替（否则旧页面会白屏）
+    const pathname = req.url.split('?')[0] ?? '';
+    if (pathname.startsWith('/assets/') || /\.[a-z0-9]{1,8}$/i.test(pathname)) {
+      return reply.status(404).type('text/plain; charset=utf-8').send('找不到这个文件');
     }
     // 前端页面由浏览器里的路由处理，一律返回 index.html
     reply.header('Cache-Control', 'no-cache');

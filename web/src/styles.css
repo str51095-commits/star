@@ -1,0 +1,88 @@
+:root {
+  --xh-primary: #1677ff;
+  --xh-bg: #f5f6f8;
+  --xh-text: #1f2329;
+  --xh-text-2: #4b5563;
+  --xh-text-3: #6b7280;
+  --xh-danger: #dc2626;
+  --xh-success: #16a34a;
+  --xh-warn-bg: #fff7e6;
+  --van-primary-color: #1677ff;
+  --van-base-font: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'WenQuanYi Zen Hei', sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--xh-bg);
+  color: var(--xh-text);
+  font-family: var(--van-base-font);
+  -webkit-text-size-adjust: 100%;
+}
+
+/* 手机上占满；电脑上居中一列，读起来不费劲 */
+#app {
+  max-width: 720px;
+  margin: 0 auto;
+  min-height: 100vh;
+  background: var(--xh-bg);
+}
+
+.page {
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
+}
+
+.page.with-tabbar {
+  padding-bottom: calc(80px + env(safe-area-inset-bottom));
+}
+
+.section-title {
+  padding: 18px 16px 8px;
+  font-size: 14px;
+  color: var(--xh-text-3);
+}
+
+.card {
+  margin: 12px;
+  padding: 16px;
+  background: #fff;
+  border-radius: 12px;
+}
+
+.muted {
+  color: var(--xh-text-3);
+}
+
+.hint {
+  padding: 8px 16px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--xh-text-3);
+}
+
+.actions {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.danger-text {
+  color: var(--xh-danger);
+}
+
+.center-loading {
+  padding: 60px 0;
+  display: flex;
+  justify-content: center;
+}

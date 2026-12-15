@@ -311,6 +311,10 @@ describe('网页文件', () => {
     const api = await app.inject({ method: 'GET', url: '/api/nothing' });
     expect(api.statusCode).toBe(404);
     expect(api.json().error).toBe('找不到这个页面');
+    // 不存在的脚本文件不能拿网页顶替
+    const asset = await app.inject({ method: 'GET', url: '/assets/old-123.js' });
+    expect(asset.statusCode).toBe(404);
+    expect(asset.headers['content-type']).toContain('text/plain');
     await app.close();
   });
 });
