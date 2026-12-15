@@ -1,0 +1,130 @@
+import type { ColumnType, Generated } from 'kysely';
+
+/** 数据库里由默认值生成、写入时可以不填的时间字段 */
+type CreatedAt = ColumnType<Date, Date | undefined, Date>;
+type UpdatedAt = ColumnType<Date, Date | undefined, Date>;
+/** 由数据库计算出来、程序不能写的字段 */
+type ReadOnly<T> = ColumnType<T, never, never>;
+
+export type UserStatus = 'pending' | 'active' | 'disabled' | 'rejected';
+export type Role = 'gm' | 'buyer' | 'finance' | 'warehouse' | 'admin';
+export type PushMode = 'none' | 'owner' | 'friend';
+
+export interface UsersTable {
+  id: Generated<number>;
+  name: string;
+  phone: string;
+  password_hash: string;
+  status: UserStatus;
+  push_mode: ColumnType<PushMode, PushMode | undefined, PushMode>;
+  pushplus_to_token: string | null;
+  invite_id: number | null;
+  failed_login_count: ColumnType<number, number | undefined, number>;
+  locked_until: Date | null;
+  must_change_password: ColumnType<number, number | undefined, number>;
+  password_changed_at: Date | null;
+  approved_by: number | null;
+  approved_at: Date | null;
+  rejected_by: number | null;
+  rejected_at: Date | null;
+  reject_reason: string | null;
+  disabled_by: number | null;
+  disabled_at: Date | null;
+  disable_reason: string | null;
+  created_at: CreatedAt;
+  updated_at: UpdatedAt;
+}
+
+export interface UserRolesTable {
+  id: Generated<number>;
+  user_id: number;
+  role: Role;
+  granted_by: number | null;
+  granted_at: CreatedAt;
+  revoked_by: number | null;
+  revoked_at: Date | null;
+  active_flag: ReadOnly<number | null>;
+}
+
+export interface InviteCodesTable {
+  id: Generated<number>;
+  code: string;
+  created_by: number;
+  created_at: CreatedAt;
+  expires_at: Date;
+  revoked_by: number | null;
+  revoked_at: Date | null;
+}
+
+export interface SessionsTable {
+  id: Generated<number>;
+  user_id: number;
+  token_hash: string;
+  user_agent: string | null;
+  ip: string | null;
+  created_at: CreatedAt;
+  last_active_at: Date;
+  expires_at: Date;
+  revoked_at: Date | null;
+  revoke_reason: string | null;
+}
+
+export interface OperationLogsTable {
+  id: Generated<number>;
+  target_type: string;
+  target_id: string;
+  action: string;
+  operator_id: number | null;
+  from_status: string | null;
+  to_status: string | null;
+  detail: ColumnType<unknown, string | null, never>;
+  ip: string | null;
+  created_at: CreatedAt;
+}
+
+export interface SettingsTable {
+  k: string;
+  v: string;
+  updated_by: number | null;
+  updated_at: UpdatedAt;
+}
+
+export interface SystemAlertsTable {
+  id: Generated<number>;
+  type: string;
+  dedupe_key: string;
+  title: string;
+  detail: string | null;
+  created_at: CreatedAt;
+  last_seen_at: Date;
+  resolved_at: Date | null;
+  resolved_by: number | null;
+  active_flag: ReadOnly<number | null>;
+}
+
+export type BackupStatus = 'uploaded' | 'failed' | 'local_only';
+
+export interface BackupRunsTable {
+  id: Generated<number>;
+  file_name: string;
+  file_size: number;
+  file_time: Date;
+  status: BackupStatus;
+  cos_key: string | null;
+  error: string | null;
+  attempts: ColumnType<number, number | undefined, number>;
+  uploaded_at: Date | null;
+  created_at: CreatedAt;
+  updated_at: UpdatedAt;
+}
+
+export interface Database {
+  users: UsersTable;
+  user_roles: UserRolesTable;
+  invite_codes: InviteCodesTable;
+  sessions: SessionsTable;
+  operation_logs: OperationLogsTable;
+  settings: SettingsTable;
+  system_alerts: SystemAlertsTable;
+  backup_runs: BackupRunsTable;
+}

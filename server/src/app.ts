@@ -1,0 +1,114 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import cookie from '@fastify/cookie';
+import rateLimit from '@fastify/rate-limit';
+import fastifyStatic from '@fastify/static';
+import Fastify, { type FastifyInstance } from 'fastify';
+import { adminAlertRoutes } from './admin/alerts.js';
+import { adminInviteRoutes } from './admin/invites.js';
+import { adminUserRoutes } from './admin/users.js';
+import { authRoutes } from './auth/routes.js';
+import { loadAuth, SESSION_COOKIE } from './auth/session.js';
+import type { Config } from './config.js';
+import type { DB } from './db/index.js';
+import { AppError } from './lib/errors.js';
+import { systemRoutes } from './system/routes.js';
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+export interface BuildOptions {
+  config: Config;
+  db: DB;
+  logger?: boolean;
+}
+
+export async function buildApp({ config, db, logger = false }: BuildOptions): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger: logger ? { level: 'info' } : false,
+    trustProxy: config.trustProxy,
+    bodyLimit: 1024 * 1024,
+  });
+
+  await app.register(cookie);
+  await app.register(rateLimit, {
+    global: false,
+    errorResponseBuilder: () => ({ statusCode: 429, error: '操作太频繁，请过一会儿再试' }),
+  });
+
+  app.decorateRequest('auth', null);
+
+  // 防止别的网站冒用登录状态提交操作：所有修改类请求必须带上自定义请求头，且来源必须是本站
+  app.addHook('onRequest', async (req) => {
+    if (!req.url.startsWith('/api/') || SAFE_METHODS.has(req.method)) return;
+    if (req.headers['x-requested-with'] !== 'xh') {
+      throw new AppError(403, '请求来源不正确，请刷新页面后重试');
+    }
+    const origin = req.headers.origin;
+    if (origin) {
+      let originHost = '';
+      try {
+        originHost = new URL(origin).host;
+      } catch {
+        originHost = '';
+      }
+      if (originHost !== req.headers.host) throw new AppError(403, '请求来源不正确，请刷新页面后重试');
+    }
+  });
+
+  // 识别登录的人
+  app.addHook('onRequest', async (req) => {
+    if (!req.url.startsWith('/api/')) return;
+    req.auth = await loadAuth(db, req.cookies[SESSION_COOKIE]);
+  });
+
+  app.addHook('onSend', async (req, reply) => {
+    reply.header('X-Robots-Tag', 'noindex, nofollow');
+    reply.header('X-Content-Type-Options', 'nosniff');
+    if (req.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
+  });
+
+  app.setErrorHandler((err, req, reply) => {
+    if (err instanceof AppError) {
+      return reply.status(err.status).send({ error: err.message });
+    }
+    const e = err as { statusCode?: number; error?: string; code?: string };
+    if (e.statusCode === 429) {
+      return reply.status(429).send({ error: '操作太频繁，请过一会儿再试' });
+    }
+    if (e.statusCode && e.statusCode >= 400 && e.statusCode < 500) {
+      return reply.status(e.statusCode).send({ error: '提交的内容格式不对，请刷新页面后重试' });
+    }
+    req.log.error(err);
+    return reply.status(500).send({ error: '服务器出了点问题，请稍后再试' });
+  });
+
+  await app.register(authRoutes, { prefix: '/api/auth', db, config });
+  await app.register(adminUserRoutes, { prefix: '/api/admin/users', db });
+  await app.register(adminInviteRoutes, { prefix: '/api/admin/invites', db });
+  await app.register(adminAlertRoutes, { prefix: '/api/admin/alerts', db });
+  await app.register(systemRoutes, { prefix: '/api', db, config });
+
+  const indexFile = config.staticDir ? path.join(config.staticDir, 'index.html') : '';
+  if (config.staticDir && existsSync(indexFile)) {
+    await app.register(fastifyStatic, {
+      root: config.staticDir,
+      wildcard: false,
+      // 带指纹的文件长期缓存；index.html 和 sw.js 每次都检查更新
+      setHeaders(reply, filePath) {
+        if (/[\\/]assets[\\/]/.test(filePath)) reply.header('Cache-Control', 'public, max-age=31536000, immutable');
+        else reply.header('Cache-Control', 'no-cache');
+      },
+    });
+  }
+
+  app.setNotFoundHandler((req, reply) => {
+    if (req.url.startsWith('/api/') || !config.staticDir || !['GET', 'HEAD'].includes(req.method)) {
+      return reply.status(404).send({ error: '找不到这个页面' });
+    }
+    // 前端页面由浏览器里的路由处理，一律返回 index.html
+    reply.header('Cache-Control', 'no-cache');
+    return reply.sendFile('index.html');
+  });
+
+  return app;
+}
