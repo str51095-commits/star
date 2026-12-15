@@ -1,0 +1,164 @@
+# 采购系统的全部服务。密码等配置在同目录的 .env 文件里（安装脚本自动生成，只在服务器上）。
+# 常用命令（都在 /opt/procurement 目录里执行）：
+#   docker compose ps        看各个服务是否在运行
+#   docker compose logs app  看程序日志
+
+name: procurement
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-db-env: &db-env
+  DB_HOST: mysql
+  DB_PORT: "3306"
+  DB_NAME: procurement
+  DB_USER: app
+  DB_PASSWORD: ${DB_APP_PASSWORD:?请先运行 deploy/install.sh 生成 .env}
+
+x-cos-env: &cos-env
+  COS_SECRET_ID: ${COS_SECRET_ID:-}
+  COS_SECRET_KEY: ${COS_SECRET_KEY:-}
+  COS_REGION: ${COS_REGION:-}
+  COS_BACKUP_BUCKET: ${COS_BACKUP_BUCKET:-}
+  COS_FILES_BUCKET: ${COS_FILES_BUCKET:-}
+
+services:
+  # 数据库。只在内部网络里，外网连不到。
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请先运行 deploy/install.sh 生成 .env}
+      MYSQL_DATABASE: procurement
+      TZ: UTC
+    volumes:
+      - ./data/mysql:/var/lib/mysql
+      - ./deploy/mysql/my.cnf:/etc/mysql/conf.d/procurement.cnf:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    logging: *logging
+
+  # 每次启动先更新数据库结构、设置数据库账号权限，做完就退出
+  migrate:
+    image: procurement-app:latest
+    pull_policy: never
+    restart: "no"
+    command: ["node", "dist/db/migrate.js"]
+    environment:
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_NAME: procurement
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      DB_USER: app
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD}
+      DB_BACKUP_USER: backup
+      DB_BACKUP_PASSWORD: ${DB_BACKUP_PASSWORD:?请先运行 deploy/install.sh 生成 .env}
+    depends_on:
+      mysql:
+        condition: service_healthy
+    logging: *logging
+
+  # 采购系统程序（网页和接口）
+  app:
+    image: procurement-app:latest
+    build:
+      context: .
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmmirror.com}
+    restart: unless-stopped
+    environment:
+      <<: [*db-env, *cos-env]
+      HOST: 0.0.0.0
+      PORT: "3000"
+      COOKIE_SECURE: "true"
+      TRUST_PROXY: "true"
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?请先运行 deploy/install.sh 生成 .env}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging: *logging
+
+  # 后台任务：备份上传到 COS、检查备份和证书，出问题时在首页提醒
+  worker:
+    image: procurement-app:latest
+    pull_policy: never
+    restart: unless-stopped
+    command: ["node", "dist/worker.js"]
+    environment:
+      <<: [*db-env, *cos-env]
+      BACKUP_DIR: /backups
+      CERT_FILE: /certs/server.crt
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY}
+    volumes:
+      - ./data/backups:/backups:ro
+      - ./data/certs:/certs:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    logging: *logging
+
+  # 每天凌晨 3 点（北京时间）备份数据库到 data/backups，保留 7 天
+  backup:
+    image: mysql:8.4
+    restart: unless-stopped
+    entrypoint: ["/bin/bash", "/scripts/backup-loop.sh"]
+    environment:
+      DB_HOST: mysql
+      DB_NAME: procurement
+      DB_BACKUP_USER: backup
+      DB_BACKUP_PASSWORD: ${DB_BACKUP_PASSWORD}
+      BACKUP_HOUR: ${BACKUP_HOUR:-3}
+      KEEP_DAYS: ${BACKUP_KEEP_DAYS:-7}
+      APP_UID: "1000"
+    volumes:
+      - ./data/backups:/backups
+      - ./deploy/backup/backup-loop.sh:/scripts/backup-loop.sh:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    logging: *logging
+
+  # 申请和自动续期 HTTPS 证书（Let's Encrypt 给 IP 地址发的证书，每张约 6 天，自动换新）
+  cert:
+    image: goacme/lego:v5.10.3
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/scripts/cert-loop.sh"]
+    environment:
+      PUBLIC_IP: ${PUBLIC_IP:?请先运行 deploy/install.sh 生成 .env}
+      CERT_MODE: ${CERT_MODE:-letsencrypt}
+      ACME_SERVER: ${ACME_SERVER:-https://acme-v02.api.letsencrypt.org/directory}
+    volumes:
+      - ./data/lego:/data/lego
+      - ./data/certs:/certs
+      - ./data/acme-webroot:/var/www/acme
+      - ./deploy/cert:/scripts:ro
+    logging: *logging
+
+  # 对外的大门：只开 80 和 443。没有证书时只显示"正在准备"，有了证书自动切换到 HTTPS
+  nginx:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/etc/nginx/xh/entrypoint.sh"]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/nginx:/etc/nginx/xh:ro
+      - ./data/certs:/certs:ro
+      - ./data/acme-webroot:/var/www/acme:ro
+    depends_on:
+      - app
+    logging: *logging

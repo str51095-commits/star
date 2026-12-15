@@ -32,6 +32,11 @@ export function cosUploader(cos: CosConfig): Uploader | null {
   };
 }
 
+/** 2026-12-16 03:00 这样的北京时间 */
+export function beijingTime(d: Date): string {
+  return new Date(d.getTime() + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ');
+}
+
 export function backupFileTime(name: string): Date | null {
   const m = BACKUP_FILE_RE.exec(name);
   if (!m) return null;
@@ -117,7 +122,7 @@ export async function syncBackups(
       key: 'backup_stale',
       title: `数据库已经超过 ${STALE_HOURS} 小时没有备份`,
       detail: latestTime
-        ? `最近一次备份是 ${latestTime.toISOString()}（UTC）。请按部署指南检查 backup 服务。`
+        ? `最近一次备份是北京时间 ${beijingTime(latestTime)}。请按部署指南检查 backup 服务。`
         : '还没有任何备份。请按部署指南检查 backup 服务。',
     });
   } else {
