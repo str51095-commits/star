@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { api, errorMessage } from '../api';
-import { hasRole, session } from '../session';
+import { hasRole, loadMe, session } from '../session';
 import type { TodoItem } from '../types';
 
 const router = useRouter();
@@ -16,7 +16,8 @@ const isAdmin = computed(() => hasRole('admin'));
 async function load() {
   error.value = '';
   try {
-    const r = await api.get<{ items: TodoItem[] }>('/todos');
+    // 顺便刷新自己的信息（管理员可能刚改了我的角色）
+    const [r] = await Promise.all([api.get<{ items: TodoItem[] }>('/todos'), refreshing.value ? loadMe() : null]);
     todos.value = r.items;
   } catch (err) {
     error.value = errorMessage(err);
