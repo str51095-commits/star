@@ -29,7 +29,7 @@
 
   <!-- 标题 -->
   <text x="30" y="36" style="font-size:20px;font-weight:700;fill:#1f2329">采购单状态流转图</text>
-  <text x="30" y="58" class="lbl2">按 B4 方案 A（先付款、后验收）绘制。方框里第二行是"等谁处理"。</text>
+  <text x="30" y="58" class="lbl2">先付款、后到货（B4）。方框里第二行是"等谁处理"。</text>
 
   <!-- ===== 主线方框 ===== -->
   <!-- 草稿 -->
@@ -50,12 +50,12 @@
   <!-- 待到货 -->
   <rect x="360" y="500" width="170" height="52" rx="10" fill="#e8f1ff" stroke="#1677ff"/>
   <text x="445" y="522" text-anchor="middle" class="t1">待到货</text>
-  <text x="445" y="541" text-anchor="middle" class="t2">等仓管 / 收货人验收</text>
+  <text x="445" y="541" text-anchor="middle" class="t2">等提交人验收（仓管可代）</text>
 
   <!-- 部分到货 -->
   <rect x="360" y="640" width="170" height="52" rx="10" fill="#e8f1ff" stroke="#1677ff"/>
   <text x="445" y="662" text-anchor="middle" class="t1">部分到货</text>
-  <text x="445" y="681" text-anchor="middle" class="t2">继续验收后面的批次</text>
+  <text x="445" y="681" text-anchor="middle" class="t2">提交人继续验收后面的批次</text>
 
   <!-- 待补发票 -->
   <rect x="360" y="780" width="170" height="52" rx="10" fill="#e8f1ff" stroke="#1677ff"/>
@@ -65,7 +65,7 @@
   <!-- 已完成 -->
   <rect x="360" y="920" width="170" height="52" rx="10" fill="#e9f8ee" stroke="#16a34a"/>
   <text x="445" y="942" text-anchor="middle" class="t1">已完成 ✓</text>
-  <text x="445" y="961" text-anchor="middle" class="t2">提示提交人、验收人评分</text>
+  <text x="445" y="961" text-anchor="middle" class="t2">提示提交人评分</text>
 
   <!-- ===== 主线箭头 ===== -->
   <path class="line" d="M445,132 V218" marker-end="url(#ah)"/>
