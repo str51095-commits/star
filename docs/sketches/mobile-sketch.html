@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>手机界面草图：填单页、审批页、待审批列表</title>
+<meta name="robots" content="noindex, nofollow">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "WenQuanYi Zen Hei", sans-serif;
+    background: #eef0f3; color: #1f2329; padding: 28px 28px 20px;
+  }
+  h1 { font-size: 22px; font-weight: 600; margin-bottom: 4px; }
+  .sub { font-size: 13px; color: #6b7280; margin-bottom: 22px; }
+  .row { display: flex; gap: 32px; align-items: flex-start; }
+  .col { width: 380px; }
+  .col h2 { font-size: 16px; font-weight: 600; margin-bottom: 10px; }
+  .phone {
+    width: 380px; background: #f5f6f8; border: 10px solid #1f2329; border-radius: 34px;
+    overflow: hidden; position: relative;
+  }
+  .bar { background: #fff; height: 48px; display: flex; align-items: center; padding: 0 14px;
+         border-bottom: 1px solid #e5e7eb; font-size: 17px; font-weight: 600; }
+  .bar .back { color: #1677ff; font-size: 22px; margin-right: 8px; font-weight: 400; }
+  .bar .right { margin-left: auto; font-size: 12px; font-weight: 400; color: #16a34a; }
+  .bar .right.no { color: #6b7280; }
+  .body { padding: 10px 10px 84px; }
+  .card { background: #fff; border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
+  .card h3 { font-size: 13px; color: #6b7280; font-weight: 500; margin-bottom: 8px; }
+  .link { color: #1677ff; font-size: 14px; }
+  .field { display: flex; align-items: center; min-height: 40px; border-bottom: 1px solid #f0f1f3; font-size: 15px; }
+  .field:last-child { border-bottom: none; }
+  .field .k { width: 86px; color: #4b5563; flex: none; }
+  .field .v { flex: 1; }
+  .field .v .hint { font-size: 11px; color: #9ca3af; margin-left: 6px; }
+  .field .arrow { color: #9ca3af; margin-left: 6px; }
+  .input { display: inline-block; min-width: 86px; padding: 5px 10px; border: 1.5px solid #c7cdd6; border-radius: 8px;
+           font-size: 17px; font-weight: 600; background: #fff; }
+  .unit { font-size: 13px; color: #6b7280; margin-left: 6px; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 4px; margin-left: 6px; vertical-align: 1px; }
+  .tag.blue { background: #e8f1ff; color: #1677ff; }
+  .tag.orange { background: #fff3e0; color: #d97706; }
+  .tag.red { background: #fde8e8; color: #dc2626; }
+  .tag.gray { background: #eef0f3; color: #6b7280; }
+  .stock { background: #f0f7ff; color: #1e40af; border-radius: 8px; padding: 7px 10px; font-size: 13px; margin: 6px 0; }
+  .stock.ok { background: #fff7e6; color: #92400e; display: flex; align-items: center; }
+  .stock.ok .btn-s { margin-left: auto; background: #f59e0b; color: #fff; border-radius: 6px; padding: 3px 8px; font-size: 12px; }
+  .price-row { display: flex; gap: 10px; margin: 8px 0; align-items: center; font-size: 14px; color: #4b5563; }
+  .cmp { border-radius: 8px; padding: 8px 10px; font-size: 13px; line-height: 1.6; margin-top: 4px; }
+  .cmp.up { background: #fef2f2; }
+  .cmp.down { background: #f0fdf4; }
+  .cmp .big { font-size: 15px; font-weight: 600; }
+  .up .big { color: #dc2626; }
+  .down .big { color: #16a34a; }
+  .cmp .meta { color: #6b7280; }
+  .subtotal { text-align: right; font-size: 14px; margin-top: 8px; }
+  .subtotal b { font-size: 16px; }
+  .radio { display: inline-flex; align-items: center; margin-right: 14px; font-size: 15px; }
+  .radio i { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid #9ca3af; margin-right: 5px; display: inline-block; }
+  .radio i.on { border: 5px solid #1677ff; }
+  .upl { display: inline-block; border: 1.5px dashed #9ca3af; border-radius: 8px; padding: 6px 10px; font-size: 13px; color: #4b5563; margin-right: 6px; }
+  .file { display: inline-block; background: #f3f4f6; border-radius: 6px; padding: 5px 9px; font-size: 13px; margin: 2px 6px 2px 0; }
+  .chk { display: inline-block; width: 18px; height: 18px; border: 1.5px solid #9ca3af; border-radius: 4px; vertical-align: -3px; margin-right: 6px; background: #fff; }
+  .chk.on { background: #1677ff; border-color: #1677ff; position: relative; }
+  .chk.on::after { content: "✓"; color: #fff; font-size: 13px; position: absolute; left: 3px; top: -1px; }
+  .chk.dis { background: #e5e7eb; border-color: #d1d5db; }
+  .foot { position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #e5e7eb;
+          padding: 10px 12px; display: flex; align-items: center; gap: 10px; }
+  .foot .sum { font-size: 13px; color: #4b5563; flex: 1; }
+  .foot .sum b { font-size: 19px; color: #1f2329; }
+  .btn { border-radius: 10px; font-size: 18px; font-weight: 600; text-align: center; padding: 12px 0; }
+  .btn.primary { background: #1677ff; color: #fff; width: 150px; }
+  .btn.ok { background: #16a34a; color: #fff; flex: 1.4; }
+  .btn.reject { background: #fff; color: #dc2626; border: 1.5px solid #dc2626; flex: 1; }
+  .total { font-size: 28px; font-weight: 700; margin: 4px 0 2px; }
+  .muted { color: #6b7280; font-size: 13px; }
+  .item { border-bottom: 1px solid #f0f1f3; padding: 8px 0 10px; }
+  .item:last-child { border-bottom: none; padding-bottom: 0; }
+  .item .name { font-size: 15px; font-weight: 600; }
+  .item .calc { font-size: 14px; margin: 4px 0; }
+  .newsup { background: #fff7e6; border: 1px solid #fcd9a5; border-radius: 8px; padding: 8px 10px; font-size: 13px; color: #92400e; margin-top: 6px; }
+  .urgent { background: #fef2f2; border-radius: 8px; padding: 6px 10px; font-size: 13px; color: #b91c1c; margin-bottom: 6px; }
+  .li { background: #fff; border-radius: 12px; padding: 11px 12px; margin-bottom: 9px; display: flex; gap: 8px; }
+  .li .main { flex: 1; font-size: 14px; line-height: 1.55; }
+  .li .no { font-size: 12px; color: #6b7280; }
+  .li .amt { font-size: 16px; font-weight: 700; }
+  .li .need { color: #d97706; font-size: 13px; margin-top: 2px; }
+  .li.dim { background: #fbfbfc; }
+  .note { margin-top: 10px; font-size: 13px; color: #4b5563; line-height: 1.7; }
+  .note li { margin-left: 18px; }
+  .foot-note { margin-top: 22px; font-size: 12px; color: #9ca3af; }
+</style>
+</head>
+<body>
+<h1>手机界面草图</h1>
+<div class="sub">星昊光电采购管理系统 · 第一步方案 · 只示意布局和内容，颜色和字体以实际开发为准</div>
+
+<div class="row">
+
+  <!-- ============ 填单页 ============ -->
+  <div class="col">
+    <h2>① 填单页（我要采购）</h2>
+    <div class="phone">
+      <div class="bar"><span class="back">‹</span>我要采购<span class="right">草稿已自动保存 ✓</span></div>
+      <div class="body">
+        <div class="card"><span class="link">从以前的单据复制（再来一单）›</span></div>
+
+        <div class="card">
+          <h3>基本信息</h3>
+          <div class="field"><span class="k">项目</span><span class="v">XX屋顶光伏项目<span class="hint">已记住上次</span></span><span class="arrow">▾</span></div>
+          <div class="field"><span class="k">供应商</span><span class="v">XX电缆有限公司<span class="tag blue">常用</span></span><span class="arrow">▾</span></div>
+          <div style="padding-top:8px"><span class="link">不知道供应商或价格？交给采购员补充 ›</span></div>
+        </div>
+
+        <div class="card">
+          <h3>物资 1</h3>
+          <div class="field"><span class="v" style="font-weight:600">YJV22-3×95 电力电缆</span><span class="arrow">▾</span></div>
+          <div class="stock">📦 仓库还有 120 米</div>
+          <div class="price-row">单价 <span class="input">58.20</span><span class="unit">元/米</span></div>
+          <div class="price-row">数量 <span class="input">1000</span><span class="unit">米</span></div>
+          <div class="cmp up">
+            <div class="big">比上次 ↑ 2.30 元（+4.1%）</div>
+            <div class="meta">上次 55.90（10-08 · YY电缆）｜最低 54.00｜平均 56.10</div>
+            <div class="link" style="font-size:13px">历史 5 次 · 价格走势 ›</div>
+          </div>
+          <div class="subtotal">小计 <b>58,200.00</b> 元</div>
+        </div>
+
+        <div class="card">
+          <h3>物资 2</h3>
+          <div class="field"><span class="v" style="font-weight:600">C型钢 C100×50×20×2.5</span><span class="arrow">▾</span></div>
+          <div class="stock ok">📦 仓库还有 60 根，够用<span class="btn-s">改为领用</span></div>
+          <div class="price-row">单价 <span class="input">38.00</span><span class="unit">元/根</span></div>
+          <div class="price-row">数量 <span class="input">20</span><span class="unit">根</span></div>
+          <div class="cmp down">
+            <div class="big">比上次 ↓ 1.50 元（−3.8%）</div>
+            <div class="meta">上次 39.50（11-20 · ZZ钢构）｜最低 37.80｜平均 38.90</div>
+          </div>
+          <div class="subtotal">小计 <b>760.00</b> 元</div>
+        </div>
+
+        <div class="card" style="text-align:center"><span class="link">＋ 再加一种物资（同一供应商）</span></div>
+
+        <div class="card">
+          <h3>收货和其他</h3>
+          <div class="field"><span class="k">运费</span><span class="v"><span class="input" style="min-width:60px">0</span><span class="unit">元（没有填 0）</span></span></div>
+          <div class="field"><span class="k">预计到货</span><span class="v">2026-12-20</span><span class="arrow">▾</span></div>
+          <div class="field"><span class="k">收货地点</span><span class="v"><span class="radio"><i class="on"></i>仓库</span><span class="radio"><i></i>项目现场</span></span></div>
+          <div class="field"><span class="k">收货人</span><span class="v">张三<span class="hint">已记住上次</span></span><span class="arrow">▾</span></div>
+          <div class="field" style="padding:8px 0"><span class="k">合同/报价</span><span class="v"><span class="upl">📷 拍照</span><span class="upl">📎 选文件</span><br><span class="file" style="margin-top:6px">报价单.jpg ✓</span></span></div>
+          <div class="field"><span class="k">加急</span><span class="v"><span class="chk"></span><span class="muted">勾选后必须写原因</span></span></div>
+        </div>
+      </div>
+      <div class="foot">
+        <div class="sum">合计<br><b>58,960.00</b> 元</div>
+        <div class="btn primary">提交审批</div>
+      </div>
+    </div>
+    <ul class="note">
+      <li>项目、收货地点、收货人自动记住上次；常用物资、供应商排最前</li>
+      <li>物资可按名称、规格、拼音首字母、别名搜索，没有就当场新增</li>
+      <li>涨价红色、降价绿色，只提醒不拦截；库存够用时提示"改为领用"</li>
+      <li>提交前检查：7 天内同项目买过同物资会弹窗提醒</li>
+      <li>断网也不丢，来网后接着填；照片自动压缩</li>
+    </ul>
+  </div>
+
+  <!-- ============ 审批页 ============ -->
+  <div class="col">
+    <h2>② 审批页（总经理）</h2>
+    <div class="phone">
+      <div class="bar"><span class="back">‹</span>审批<span class="right no">CG20261215-03</span></div>
+      <div class="body">
+        <div class="card">
+          <div class="urgent"><b>加急</b>　原因：工地下周一开工</div>
+          <div class="muted">总金额（含运费 0.00）</div>
+          <div class="total">58,960.00 <span style="font-size:16px;font-weight:500">元</span></div>
+          <div class="muted">XX屋顶光伏项目 · 提交人 李四 · 12-15 09:30</div>
+        </div>
+
+        <div class="card">
+          <h3>供应商</h3>
+          <div style="font-size:16px;font-weight:600">XX电缆有限公司<span class="tag orange">新供应商</span></div>
+          <div class="newsup">第一次合作。批准这张单，就等于这家供应商通过了。</div>
+        </div>
+
+        <div class="card">
+          <h3>物资明细（2 项）</h3>
+          <div class="item">
+            <div class="name">1. YJV22-3×95 电力电缆</div>
+            <div class="calc">58.20 元/米 × 1000 米 = <b>58,200.00</b></div>
+            <div class="cmp up">
+              <div class="big">比上次 +4.1% ↑</div>
+              <div class="meta">上次 55.90 · 10-08 · YY电缆<br>最低 54.00 · 平均 56.10 · <span class="link" style="font-size:13px">历史 5 次 / 走势 ›</span></div>
+            </div>
+            <div class="muted" style="margin-top:6px">仓库现有 120 米</div>
+          </div>
+          <div class="item">
+            <div class="name">2. C型钢 C100×50×20×2.5</div>
+            <div class="calc">38.00 元/根 × 20 根 = <b>760.00</b></div>
+            <div class="cmp down">
+              <div class="big">比上次 −3.8% ↓</div>
+              <div class="meta">上次 39.50 · 11-20 · ZZ钢构 · 最低 37.80 · 平均 38.90</div>
+            </div>
+            <div class="muted" style="margin-top:6px;color:#b45309">仓库现有 60 根（够用）</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>合同 / 报价单（点开即可查看）</h3>
+          <span class="file">🖼 报价单.jpg</span><span class="file">📄 合同.pdf</span>
+        </div>
+
+        <div class="card">
+          <h3>收货</h3>
+          <div style="font-size:14px">仓库 · 预计 12-20 到 · 收货人 张三</div>
+        </div>
+
+        <div class="card">
+          <h3>操作记录</h3>
+          <div style="font-size:14px">12-15 09:30　李四　提交审批 <span class="link">›</span></div>
+        </div>
+      </div>
+      <div class="foot">
+        <div class="btn reject">驳回</div>
+        <div class="btn ok">批准</div>
+      </div>
+    </div>
+    <ul class="note">
+      <li>一页看完供应商、单价、总金额、历史价格、库存和合同</li>
+      <li>"驳回"会弹出输入框，必须写原因</li>
+      <li>微信消息里的"去审批"链接只带单号，没登录要先登录</li>
+      <li>批准后供应商、物资、单价、数量、运费锁定</li>
+    </ul>
+  </div>
+
+  <!-- ============ 待审批列表 ============ -->
+  <div class="col">
+    <h2>③ 待审批列表（批量批准）</h2>
+    <div class="phone" style="min-height:760px">
+      <div class="bar"><span class="back">‹</span>待审批（4）<span class="right no">全选可批的</span></div>
+      <div class="body">
+        <div class="li">
+          <span class="chk on"></span>
+          <div class="main">
+            <div class="no">CG20261215-01 · 王五 · 12-15 08:40</div>
+            <div>逆变器 2 台 · A厂房屋顶项目</div>
+            <div><span class="amt">36,000.00</span> 元 <span class="tag gray">比上次 +2.0%</span></div>
+          </div>
+        </div>
+        <div class="li">
+          <span class="chk on"></span>
+          <div class="main">
+            <div class="no">CG20261215-02 · 赵六 · 12-15 09:05</div>
+            <div>并网柜 1 台 · B车棚项目</div>
+            <div><span class="amt">12,800.00</span> 元 <span class="tag gray">比上次 0%</span></div>
+          </div>
+        </div>
+        <div class="li dim">
+          <span class="chk dis"></span>
+          <div class="main">
+            <div class="no">CG20261215-03 · 李四 · 12-15 09:30</div>
+            <div>电缆 1000 米等 2 项 · XX屋顶光伏项目</div>
+            <div><span class="amt">58,960.00</span> 元 <span class="tag red">加急</span><span class="tag orange">新供应商</span></div>
+            <div class="need">需单张查看 ›</div>
+          </div>
+        </div>
+        <div class="li dim">
+          <span class="chk dis"></span>
+          <div class="main">
+            <div class="no">CG20261214-05 · 孙七 · 12-14 16:20</div>
+            <div>组件 1000 块（550,000 W）· C项目</div>
+            <div><span class="amt">467,500.00</span> 元 <span class="tag red">单价涨 11.8%</span></div>
+            <div class="need">需单张查看 ›</div>
+          </div>
+        </div>
+      </div>
+      <div class="foot">
+        <div class="sum">已选 2 张 · 合计<br><b>48,800.00</b> 元</div>
+        <div class="btn ok" style="flex:none;width:150px">批量批准</div>
+      </div>
+    </div>
+    <ul class="note">
+      <li>有新供应商、涨价超过 10%、加急的单不能勾选，必须点进去单独审批</li>
+      <li>点"批量批准"后还会再确认一次</li>
+      <li>组件按块填数量，系统自动换算成瓦数计价（见 B7）</li>
+    </ul>
+  </div>
+
+</div>
+<div class="foot-note">草图中的项目、人名、金额都是虚构示例。</div>
+</body>
+</html>

@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>采购单状态流转图</title>
+<meta name="robots" content="noindex, nofollow">
+<style>
+  body { margin: 0; background: #ffffff; }
+  svg { display: block; font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "WenQuanYi Zen Hei", sans-serif; }
+  .t1 { font-size: 15px; font-weight: 700; fill: #1f2329; }
+  .t2 { font-size: 11.5px; fill: #4b5563; }
+  .lbl { font-size: 13px; fill: #1f2329; }
+  .lbl2 { font-size: 12px; fill: #6b7280; }
+  .note { font-size: 12px; fill: #4b5563; }
+  .line { stroke: #4b5563; stroke-width: 1.6; fill: none; }
+  .dash { stroke: #9ca3af; stroke-width: 1.5; fill: none; stroke-dasharray: 5 4; }
+</style>
+</head>
+<body>
+<svg width="880" height="1050" viewBox="0 0 880 1050" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#4b5563"/>
+    </marker>
+    <marker id="ahg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#9ca3af"/>
+    </marker>
+  </defs>
+
+  <!-- 标题 -->
+  <text x="30" y="36" style="font-size:20px;font-weight:700;fill:#1f2329">采购单状态流转图</text>
+  <text x="30" y="58" class="lbl2">按 B4 方案 A（先付款、后验收）绘制。方框里第二行是"等谁处理"。</text>
+
+  <!-- ===== 主线方框 ===== -->
+  <!-- 草稿 -->
+  <rect x="360" y="80" width="170" height="52" rx="10" fill="#f3f4f6" stroke="#9ca3af"/>
+  <text x="445" y="102" text-anchor="middle" class="t1">草稿</text>
+  <text x="445" y="121" text-anchor="middle" class="t2">提交人填写，自动保存</text>
+
+  <!-- 待审批 -->
+  <rect x="360" y="220" width="170" height="52" rx="10" fill="#e8f1ff" stroke="#1677ff"/>
+  <text x="445" y="242" text-anchor="middle" class="t1">待审批</text>
+  <text x="445" y="261" text-anchor="middle" class="t2">等总经理</text>
+
+  <!-- 待付款 -->
+  <rect x="360" y="360" width="170" height="52" rx="10" fill="#e8f1ff" stroke="#1677ff"/>
+  <text x="445" y="382" text-anchor="middle" class="t1">待付款 🔒</text>
+  <text x="445" y="401" text-anchor="middle" class="t2">等财务（内容已锁定）</text>
+
+  <!-- 待到货 -->
+  <rect x="360" y="500" width="170" height="52" rx="10" fill="#e8f1ff" stroke="#1677ff"/>
+  <text x="445" y="522" text-anchor="middle" class="t1">待到货</text>
+  <text x="445" y="541" text-anchor="middle" class="t2">等仓管 / 收货人验收</text>
+
+  <!-- 部分到货 -->
+  <rect x="360" y="640" width="170" height="52" rx="10" fill="#e8f1ff" stroke="#1677ff"/>
+  <text x="445" y="662" text-anchor="middle" class="t1">部分到货</text>
+  <text x="445" y="681" text-anchor="middle" class="t2">继续验收后面的批次</text>
+
+  <!-- 待补发票 -->
+  <rect x="360" y="780" width="170" height="52" rx="10" fill="#e8f1ff" stroke="#1677ff"/>
+  <text x="445" y="802" text-anchor="middle" class="t1">待补发票</text>
+  <text x="445" y="821" text-anchor="middle" class="t2">等提交人传发票</text>
+
+  <!-- 已完成 -->
+  <rect x="360" y="920" width="170" height="52" rx="10" fill="#e9f8ee" stroke="#16a34a"/>
+  <text x="445" y="942" text-anchor="middle" class="t1">已完成 ✓</text>
+  <text x="445" y="961" text-anchor="middle" class="t2">提示提交人、验收人评分</text>
+
+  <!-- ===== 主线箭头 ===== -->
+  <path class="line" d="M445,132 V218" marker-end="url(#ah)"/>
+  <text x="455" y="180" class="lbl">提交审批</text>
+
+  <path class="line" d="M445,272 V358" marker-end="url(#ah)"/>
+  <text x="455" y="312" class="lbl">总经理批准</text>
+  <text x="455" y="330" class="lbl2">可批量；加急/新供应商/涨超10%须单张</text>
+
+  <path class="line" d="M445,412 V498" marker-end="url(#ah)"/>
+  <text x="455" y="452" class="lbl">财务登记付款</text>
+  <text x="455" y="470" class="lbl2">金额＝批准金额，只能付一次</text>
+
+  <path class="line" d="M445,552 V638" marker-end="url(#ah)"/>
+  <text x="455" y="600" class="lbl">验收了一部分</text>
+
+  <path class="line" d="M445,692 V778" marker-end="url(#ah)"/>
+  <text x="455" y="732" class="lbl">全部入库，</text>
+  <text x="455" y="750" class="lbl">异常也处理完</text>
+
+  <path class="line" d="M445,832 V918" marker-end="url(#ah)"/>
+  <text x="455" y="880" class="lbl">发票传齐</text>
+
+  <!-- ===== 左侧：待补充 ===== -->
+  <rect x="90" y="150" width="150" height="52" rx="10" fill="#fff7e6" stroke="#d97706"/>
+  <text x="165" y="172" text-anchor="middle" class="t1">待补充</text>
+  <text x="165" y="191" text-anchor="middle" class="t2">等采购员补供应商/价格</text>
+  <path class="line" d="M360,106 H165 V148" marker-end="url(#ah)"/>
+  <text x="262" y="98" text-anchor="middle" class="lbl">交给采购员补充</text>
+  <path class="line" d="M165,202 V246 H358" marker-end="url(#ah)"/>
+  <text x="262" y="238" text-anchor="middle" class="lbl">采购员补齐后提交</text>
+
+  <!-- ===== 左侧：修改中 ===== -->
+  <rect x="90" y="360" width="150" height="52" rx="10" fill="#fff7e6" stroke="#d97706"/>
+  <text x="165" y="382" text-anchor="middle" class="t1">修改中</text>
+  <text x="165" y="401" text-anchor="middle" class="t2">提交人或采购员修改</text>
+  <path class="line" d="M360,386 H242" marker-end="url(#ah)"/>
+  <text x="300" y="378" text-anchor="middle" class="lbl">撤回修改</text>
+  <path class="line" d="M165,360 V310 H400 V274" marker-end="url(#ah)"/>
+  <text x="282" y="302" text-anchor="middle" class="lbl">改完重新提交审批</text>
+
+  <!-- ===== 右侧：已驳回 ===== -->
+  <rect x="650" y="220" width="150" height="52" rx="10" fill="#fef2f2" stroke="#dc2626"/>
+  <text x="725" y="242" text-anchor="middle" class="t1">已驳回</text>
+  <text x="725" y="261" text-anchor="middle" class="t2">等提交人修改</text>
+  <path class="line" d="M530,236 H648" marker-end="url(#ah)"/>
+  <text x="590" y="228" text-anchor="middle" class="lbl">驳回（写原因）</text>
+  <path class="line" d="M650,258 H532" marker-end="url(#ah)"/>
+  <text x="590" y="278" text-anchor="middle" class="lbl">修改后重新提交</text>
+
+  <!-- ===== 右侧：已作废 ===== -->
+  <rect x="650" y="360" width="150" height="52" rx="10" fill="#f3f4f6" stroke="#6b7280" stroke-dasharray="5 4"/>
+  <text x="725" y="382" text-anchor="middle" class="t1">已作废</text>
+  <text x="725" y="401" text-anchor="middle" class="t2">记录保留，不能删除</text>
+  <path class="dash" d="M530,386 H648" marker-end="url(#ahg)"/>
+  <text x="590" y="378" text-anchor="middle" class="lbl">作废（写原因）</text>
+  <text x="650" y="432" class="note">草稿、待补充、待审批、已驳回、</text>
+  <text x="650" y="450" class="note">修改中、待付款都可以作废；</text>
+  <text x="650" y="468" class="note" style="fill:#b91c1c">付款以后不能作废，只能走退款。</text>
+
+  <!-- ===== 右侧：一次到齐的捷径 ===== -->
+  <path class="dash" d="M530,526 H640 V806 H532" marker-end="url(#ahg)"/>
+  <text x="650" y="650" class="note">一次全部到齐：</text>
+  <text x="650" y="668" class="note">跳过"部分到货"</text>
+  <text x="650" y="836" class="note">发票已经提前传齐的：</text>
+  <text x="650" y="854" class="note">跳过"待补发票"，直接完成</text>
+
+  <!-- ===== 左侧：到货异常 ===== -->
+  <rect x="40" y="600" width="250" height="122" rx="10" fill="#fffaf0" stroke="#d97706" stroke-dasharray="5 4"/>
+  <text x="56" y="624" style="font-size:14px;font-weight:700;fill:#b45309">到货异常</text>
+  <text x="56" y="646" class="note">缺货或不合格时，登记：</text>
+  <text x="56" y="664" class="note">补货 / 换货 / 退款（财务登记到账）</text>
+  <text x="56" y="682" class="note">单据挂"有异常"标记；</text>
+  <text x="56" y="700" class="note">全部处理完才能往下走。</text>
+  <path class="dash" d="M290,666 H358" marker-end="url(#ahg)"/>
+
+  <!-- ===== 标记说明 ===== -->
+  <text x="30" y="1010" class="lbl" style="font-weight:700">单据上的标记（不是状态）：</text>
+  <g transform="translate(220,996)">
+    <rect x="0" y="0" width="44" height="20" rx="4" fill="#fde8e8"/><text x="22" y="14.5" text-anchor="middle" style="font-size:12px;fill:#dc2626">加急</text>
+    <rect x="54" y="0" width="70" height="20" rx="4" fill="#fff3e0"/><text x="89" y="14.5" text-anchor="middle" style="font-size:12px;fill:#d97706">新供应商</text>
+    <rect x="134" y="0" width="44" height="20" rx="4" fill="#fde8e8"/><text x="156" y="14.5" text-anchor="middle" style="font-size:12px;fill:#dc2626">涨价</text>
+    <rect x="188" y="0" width="58" height="20" rx="4" fill="#fff3e0"/><text x="217" y="14.5" text-anchor="middle" style="font-size:12px;fill:#d97706">有异常</text>
+    <rect x="256" y="0" width="70" height="20" rx="4" fill="#fde8e8"/><text x="291" y="14.5" text-anchor="middle" style="font-size:12px;fill:#dc2626">到货超期</text>
+  </g>
+</svg>
+</body>
+</html>
