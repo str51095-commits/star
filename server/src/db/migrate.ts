@@ -7,10 +7,12 @@ import mysql from 'mysql2/promise';
 import { createDb, MYSQL_TLS } from './index.js';
 import * as m0001 from './migrations/0001_login_permissions.js';
 import * as m0002 from './migrations/0002_materials_suppliers.js';
+import * as m0003 from './migrations/0003_void_import.js';
 
 const MIGRATIONS: Record<string, Migration> = {
   '0001_login_permissions': m0001,
   '0002_materials_suppliers': m0002,
+  '0003_void_import': m0003,
 };
 
 /** 只能新增、不能修改的表 */

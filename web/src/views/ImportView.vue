@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { showDialog, showToast } from 'vant';
+import { showConfirmDialog, showDialog, showToast } from 'vant';
 import PageHeader from '../components/PageHeader.vue';
 import { api, errorMessage } from '../api';
 import { fmtTime, isWeChat } from '../format';
@@ -67,6 +67,29 @@ async function showErrors(b: ImportBatch) {
   } catch (err) {
     showToast(errorMessage(err));
   }
+}
+
+async function voidBatch(b: ImportBatch) {
+  try {
+    await showConfirmDialog({
+      title: '作废这次导入？',
+      message: `"${b.fileName}"导入的 ${b.success} 条历史价格不再参与对比，导入记录会保留。\n\n同时新增的供应商和物资不受影响。作废后不能恢复，但可以改好 Excel 重新导入。`,
+      confirmButtonText: '确定作废',
+      confirmButtonColor: '#dc2626',
+    });
+  } catch {
+    return;
+  }
+  try {
+    const r = await api.post<{ count: number }>(`/imports/${b.id}/void`);
+    showToast({ message: `已作废 ${r.count} 条价格`, type: 'success' });
+    // 刚才的检查结果已经不准了，要重新选文件
+    result.value = null;
+    file.value = null;
+  } catch (err) {
+    showToast(errorMessage(err));
+  }
+  await loadHistory();
 }
 </script>
 
@@ -143,12 +166,17 @@ async function showErrors(b: ImportBatch) {
           v-for="b in history"
           :key="b.id"
           :title="`${b.typeLabel}：导入 ${b.success} 行`"
-          :label="`${b.fileName}\n${b.by} · ${fmtTime(b.createdAt)}`"
-          :value="b.failed ? `${b.failed} 行有问题` : b.skipped ? `跳过 ${b.skipped} 行` : ''"
-          :is-link="b.failed > 0"
+          :label="`${b.fileName}\n${b.by} · ${fmtTime(b.createdAt)}${b.voidedAt ? `\n${b.voidedBy} 于 ${fmtTime(b.voidedAt)} 作废` : ''}`"
           class="history"
-          @click="showErrors(b)"
-        />
+          :class="{ voided: b.voidedAt }"
+        >
+          <template #value>
+            <span v-if="b.failed" class="link" @click="showErrors(b)">{{ b.failed }} 行有问题</span>
+            <span v-else-if="b.skipped">跳过 {{ b.skipped }} 行</span>
+            <van-tag v-if="b.voidedAt" type="default" plain>已作废</van-tag>
+            <van-button v-if="b.canVoid" size="small" round plain type="danger" @click="voidBatch(b)">作废</van-button>
+          </template>
+        </van-cell>
       </van-cell-group>
     </template>
   </div>
@@ -218,6 +246,18 @@ td:first-child {
 }
 .history :deep(.van-cell__title) {
   flex: 2;
+}
+.history :deep(.van-cell__value) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.link {
+  color: var(--xh-primary);
+}
+.voided :deep(.van-cell__title) {
+  color: var(--xh-text-3);
 }
 .history :deep(.van-cell__label) {
   white-space: pre-wrap;

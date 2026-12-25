@@ -201,7 +201,7 @@ export async function materialRoutes(app: FastifyInstance, opts: { db: DB }) {
         if (!old) throw notFound('找不到这种物资');
         if (old.status !== 'active') throw badRequest('这种物资已经合并到别的物资了，不能再修改');
         if (old.price_unit !== units.priceUnit) {
-          const used = await trx.selectFrom('imported_prices').select('id').where('material_id', '=', id).limit(1).executeTakeFirst();
+          const used = await trx.selectFrom('imported_prices').select('id').where('material_id', '=', id).where('voided_at', 'is', null).limit(1).executeTakeFirst();
           if (used) throw badRequest('这种物资已经有历史价格，计价单位不能再改，否则以前的价格就对不上了');
         }
         const next = {

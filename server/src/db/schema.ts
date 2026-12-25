@@ -222,6 +222,8 @@ export interface ImportBatchesTable {
   errors: ColumnType<Array<{ row: number; message: string }> | null, string | null, never>;
   imported_by: number;
   created_at: CreatedAt;
+  voided_by: number | null;
+  voided_at: Date | null;
 }
 
 export interface ImportedPricesTable {

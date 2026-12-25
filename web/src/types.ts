@@ -204,4 +204,7 @@ export interface ImportBatch {
   failed: number;
   by: string;
   createdAt: string;
+  voidedBy: string | null;
+  voidedAt: string | null;
+  canVoid: boolean;
 }

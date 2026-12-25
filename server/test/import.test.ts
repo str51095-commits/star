@@ -4,11 +4,14 @@ import { addDays, todayCN } from '../src/lib/dates.js';
 import { Client, createUser, setup, type Ctx } from './helpers.js';
 
 let ctx: Ctx;
-let buyer: Client, staff: Client;
+let buyer: Client, staff: Client, admin: Client;
 beforeAll(async () => {
   ctx = await setup();
   await createUser(ctx.db, { name: '采购', phone: '13800000002', roles: ['buyer'] });
   await createUser(ctx.db, { name: '员工', phone: '13800000005' });
+  await createUser(ctx.db, { name: '管理员', phone: '13800000001', roles: ['admin'] });
+  admin = new Client(ctx.app);
+  await admin.login('13800000001');
   buyer = new Client(ctx.app);
   await buyer.login('13800000002');
   staff = new Client(ctx.app);
@@ -153,6 +156,54 @@ describe('导入', () => {
     const p = list.find((x: any) => x.failed === 5);
     expect(p).toMatchObject({ typeLabel: '历史价格', by: '采购', total: 8 });
     expect((await buyer.get(`/api/imports/${p.id}/errors`)).json().errors[0].row).toBe(5);
+  });
+
+  it('作废这次导入：只有管理员能作废，价格不再参与对比，记录保留，改好后能重新导入', async () => {
+    const make = (unit: string, price: number) =>
+      book({ 历史价格: [['日期', '供应商', '名称', '规格', '单位', '单价'], ['2025-06-01', '作废测试公司', '接地扁钢', '40x4', unit, price], ['2025-06-02', '作废测试公司', '接地扁钢', '40x4', unit, price]] });
+    // 另一次正常的导入，不能受影响
+    const keep = await book({ 历史价格: [['日期', '供应商', '名称', '规格', '单位', '单价'], ['2025-06-01', '作废测试公司', '接地圆钢', '10', '米', 8]] });
+    await commit(keep);
+    await commit(await make('千克', 999));
+    const items = async (c: Client) => (await c.get('/api/imports')).json().items;
+    const batch = (await items(admin))[0];
+    expect(batch).toMatchObject({ typeLabel: '历史价格', success: 2, canVoid: true, voidedAt: null });
+    expect((await items(buyer))[0].canVoid).toBe(false);
+    const url = `/api/imports/${batch.id}/void`;
+    expect((await buyer.post(url)).statusCode).toBe(403);
+    expect((await staff.post(url)).statusCode).toBe(403);
+    expect((await admin.post('/api/imports/999999/void')).statusCode).toBe(404);
+    const supplierBatch = (await items(admin)).find((x: any) => x.typeLabel === '供应商');
+    expect((await admin.post(`/api/imports/${supplierBatch.id}/void`)).statusCode).toBe(400);
+
+    const before = await count('imported_prices');
+    // 连点两次只作废一次
+    const codes = (await Promise.all([admin.post(url), admin.post(url)])).map((r) => r.statusCode).sort();
+    expect(codes).toEqual([200, 409]);
+    expect(await count('imported_prices')).toBe(before);
+    expect((await items(buyer))[0]).toMatchObject({ voidedBy: '管理员', canVoid: false, success: 2 });
+    const log = await ctx.db.selectFrom('operation_logs').select(['target_id', 'detail']).where('target_type', '=', 'import').where('action', '=', 'void').execute();
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({ target_id: String(batch.id), detail: { prices: 2 } });
+
+    const find = async (q: string) => (await buyer.get(`/api/materials?q=${encodeURIComponent(q)}`)).json().items[0];
+    const m = await find('接地扁钢');
+    expect(m.lastPrice).toBeNull();
+    const d = (await buyer.get(`/api/materials/${m.id}`)).json();
+    expect(d).toMatchObject({ stats: null, prices: [], material: { priceUnitLocked: false } });
+    const sup = (await buyer.get(`/api/suppliers?q=${encodeURIComponent('作废测试')}`)).json().items[0];
+    expect((await buyer.get(`/api/suppliers/${sup.id}`)).json().prices).toHaveLength(1);
+    expect((await find('接地圆钢')).lastPrice).toBe('8.00');
+
+    // 单位写错的，作废后可以改计价单位，再导入正确的
+    const put = await buyer.put(`/api/materials/${m.id}`, { name: '接地扁钢', spec: '40x4', category: '其他', priceUnit: '米', stockUnit: '米', unitsPerStock: '1', aliases: [], lowStock: '' });
+    expect(put.statusCode).toBe(200);
+    expect((await commit(await make('米', 12))).json().sheets[0]).toMatchObject({ success: 2, skipped: 0 });
+    expect((await find('接地扁钢')).lastPrice).toBe('12.00');
+    // 同一个错误文件作废后再导，不会被当成"已经有了"
+    const last = (await items(admin))[0];
+    await admin.post(`/api/imports/${last.id}/void`);
+    expect((await check(await make('米', 12))).json().sheets[0]).toMatchObject({ success: 2, skipped: 0 });
   });
 
   it('5000 行能导入', async () => {
