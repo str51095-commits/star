@@ -478,7 +478,7 @@ const title = computed(() => ({ to_fill: '补充采购单', rejected: '修改采
     <template v-else>
       <van-notice-bar v-if="rejectReason" wrapable :scrollable="false" color="#b91c1c" background="#fef2f2">驳回原因：{{ rejectReason }}</van-notice-bar>
       <van-notice-bar v-else-if="status === 'to_fill'" wrapable :scrollable="false">{{ creator }} 请你补充供应商和价格，补好后提交审批。</van-notice-bar>
-      <van-notice-bar v-else-if="status === 'revising'" wrapable :scrollable="false">改完要重新提交，由总经理再审批一次。</van-notice-bar>
+      <van-notice-bar v-else-if="status === 'revising'" wrapable :scrollable="false">改完要重新提交，由总经理审批。</van-notice-bar>
 
       <van-cell-group inset class="group">
         <van-cell v-if="isNew && !c.items.length" title="从以前的单据复制（再来一单）" icon="replay" is-link to="/orders" />

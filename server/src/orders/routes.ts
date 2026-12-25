@@ -51,6 +51,7 @@ const ACTION_LABELS: Record<string, string> = {
   submit: '提交审批',
   approve: '批准',
   reject: '驳回',
+  withdraw: '撤回（还没审批）',
   revise: '撤回修改',
   void: '作废',
   update_delivery: '修改到货信息',
@@ -576,18 +577,19 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
     return { approved, failed };
   });
 
-  // ---------- 批准以后、付款之前 ----------
+  // ---------- 提交以后、付款之前 ----------
 
-  /** 撤回修改：改完要重新走审批（B8） */
+  /** 撤回：还没审批的，或者已批准还没付款的。改完都要重新提交审批（B8） */
   app.post('/:id/revise', async (req) => {
     const auth = requireUser(req);
     const id = idParam(req);
     await db.transaction().execute(async (trx) => {
       const o = await lockOrder(trx, id, auth);
-      if (o.status !== 'to_pay') throw stale(o);
-      if (!permissions(auth, o).revise) throw forbidden();
+      const pending = o.status === 'pending';
+      if (!pending && o.status !== 'to_pay') throw stale(o);
+      if (!permissions(auth, o).revise) throw forbidden(pending ? '还没审批的单，只有提交的人能撤回' : undefined);
       await update(trx, o, { status: 'revising', draft: JSON.stringify(await contentOf(trx, o)), approved_by: null, approved_at: null, approved_amount: null });
-      await log(trx, req, o, 'revise', 'revising', { version: o.version });
+      await log(trx, req, o, pending ? 'withdraw' : 'revise', 'revising', { version: o.version });
     });
     return { ok: true };
   });

@@ -89,7 +89,12 @@ async function reject(reason: string) {
 const doVoid = (reason: string) => act('void', () => api.post(`/orders/${o.value.id}/void`, { reason }), '已作废');
 async function revise() {
   try {
-    await showConfirmDialog({ title: '撤回修改？', message: '改完以后要重新提交，由总经理再审批一次。', confirmButtonText: '撤回修改' });
+    const pending = o.value.status === 'pending';
+    await showConfirmDialog({
+      title: pending ? '撤回这张单？' : '撤回修改？',
+      message: pending ? '总经理还没审批。撤回后可以修改，改完要重新提交。' : '改完以后要重新提交，由总经理再审批一次。',
+      confirmButtonText: pending ? '撤回' : '撤回修改',
+    });
   } catch {
     return;
   }
@@ -212,7 +217,7 @@ const ensureId = async () => o.value.id;
       </van-cell-group>
 
       <div class="actions">
-        <van-button v-if="d.can.revise" block round plain type="primary" :loading="busy === 'revise'" @click="revise">撤回修改（要重新审批）</van-button>
+        <van-button v-if="d.can.revise" block round plain type="primary" :loading="busy === 'revise'" @click="revise">{{ o.status === 'pending' ? '撤回修改' : '撤回修改（要重新审批）' }}</van-button>
         <van-button v-if="d.can.copy" block round plain type="primary" icon="replay" :loading="busy === 'copy'" @click="copy">再来一单</van-button>
         <van-button v-if="d.can.void" block round plain type="danger" @click="voidOpen = true">作废这张单</van-button>
       </div>

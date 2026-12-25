@@ -72,7 +72,8 @@ export function permissions(auth: AuthInfo, o: OrderHead) {
     approve: o.status === 'pending' && gm && !selfSubmitted,
     /** 是总经理，但这张单是自己提交的 */
     approveBlockedSelf: o.status === 'pending' && gm && selfSubmitted,
-    revise: o.status === 'to_pay' && !gm && (mine || buyer),
+    /** 待审批：谁提交的谁能撤回；已批准、还没付款：提交人或采购员撤回，要重新审批（B8） */
+    revise: !gm && ((o.status === 'pending' && selfSubmitted) || (o.status === 'to_pay' && (mine || buyer))),
     void: VOIDABLE.includes(o.status) && (mine || gm),
     delivery: (o.status === 'pending' || o.status === 'to_pay' || (PAID.includes(o.status) && o.status !== 'done')) && (mine || buyer),
     files: o.status !== 'done' && o.status !== 'voided' && (mine || (buyer && o.status !== 'draft')),

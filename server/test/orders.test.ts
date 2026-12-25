@@ -313,6 +313,33 @@ describe('提交、审批、价格历史', () => {
     expect((await approve(o.id, 2)).statusCode).toBe(200);
     expect(await last()).toBe('60.00');
   });
+  it('还没审批的可以撤回：只有提交的人能撤，撤回后旧版本批不了', async () => {
+    const o = await submit(staff);
+    for (const c of [buyer, finance, admin, gm]) expect((await c.post(`/api/orders/${o.id}/revise`)).statusCode).toBe(403);
+    expect((await get(buyer, o.id)).can.revise).toBe(false);
+    expect((await get(staff, o.id)).can.revise).toBe(true);
+    expect((await staff.post(`/api/orders/${o.id}/revise`)).statusCode).toBe(200);
+    expect((await staff.post(`/api/orders/${o.id}/revise`)).statusCode).toBe(409);
+    expect((await approve(o.id)).statusCode).toBe(409);
+    expect((await gm.post(`/api/orders/${o.id}/reject`, { version: 1, reason: 'x' })).statusCode).toBe(409);
+    expect((await gm.get('/api/orders/pending')).json().items.some((x: any) => x.id === o.id)).toBe(false);
+    const d = await get(staff, o.id);
+    expect(d).toMatchObject({ order: { status: 'revising' }, can: { edit: true }, content: { items: [{ unitPrice: '55.90' }] } });
+    expect(d.logs[0].label).toBe('撤回（还没审批）');
+    expect((await staff.post(`/api/orders/${o.id}/submit`, { rev: d.order.rev, content: content(), confirmDuplicate: true })).json().orderNo).toBe(o.no);
+    // 撤回和批准同时发生，只有一个成功
+    const codes = (await Promise.all([staff.post(`/api/orders/${o.id}/revise`), approve(o.id, 2)])).map((r) => r.statusCode);
+    expect(codes).toContain(200);
+    expect(['revising', 'to_pay']).toContain((await get(staff, o.id)).order.status);
+  });
+  it('采购员补充并提交的，采购员和提交人都能撤回', async () => {
+    const d = await draft(staff);
+    await staff.post(`/api/orders/${d.id}/handoff`, { rev: 1, content: content() });
+    const b = await get(buyer, d.id);
+    await buyer.post(`/api/orders/${d.id}/submit`, { rev: b.order.rev, content: content(), confirmDuplicate: true });
+    expect((await get(staff, d.id)).can.revise).toBe(true);
+    expect((await buyer.post(`/api/orders/${d.id}/revise`)).statusCode).toBe(200);
+  });
   it('不能审批自己提交的', async () => {
     const o = await submit(gmStaff);
     const uid = (await ctx.db.selectFrom('users').select('id').where('phone', '=', '13800000008').executeTakeFirstOrThrow()).id;
