@@ -51,6 +51,13 @@ const router = createRouter({
       component: () => import('./views/ImportView.vue'),
       meta: { title: 'Excel 导入', roles: ['buyer', 'admin'] },
     },
+    { path: '/order/new', component: () => import('./views/orders/OrderEditView.vue'), meta: { title: '我要采购' } },
+    { path: '/orders', component: () => import('./views/orders/OrdersView.vue'), meta: { title: '我的单据' } },
+    { path: '/orders/:id(\\d+)/edit', component: () => import('./views/orders/OrderEditView.vue'), meta: { title: '填写采购单' } },
+    // 微信推送里的链接用这个，只带单号
+    { path: '/o/:no', component: () => import('./views/orders/OrderDetailView.vue'), meta: { title: '采购单' } },
+    { path: '/approvals', component: () => import('./views/orders/ApprovalsView.vue'), meta: { title: '待审批', roles: ['gm'] } },
+    { path: '/projects', component: () => import('./views/ProjectsView.vue'), meta: { title: '项目管理', roles: ['gm', 'buyer', 'admin'] } },
     { path: '/soon/:name', component: () => import('./views/SoonView.vue'), meta: { title: '即将上线' } },
     {
       path: '/admin/users',

@@ -241,7 +241,151 @@ export interface ImportedPricesTable {
   voided_at: Date | null;
 }
 
+export type ProjectStatus = 'active' | 'ended';
+export type DeliveryType = 'warehouse' | 'site';
+export type OrderStatus =
+  | 'draft'
+  | 'to_fill'
+  | 'pending'
+  | 'rejected'
+  | 'to_pay'
+  | 'revising'
+  | 'to_receive'
+  | 'partial'
+  | 'to_invoice'
+  | 'done'
+  | 'voided';
+
+export interface ProjectsTable {
+  id: Generated<number>;
+  name: string;
+  name_key: string;
+  code: string | null;
+  status: ColumnType<ProjectStatus, ProjectStatus | undefined, ProjectStatus>;
+  is_stock: ColumnType<number, number | undefined, never>;
+  budget: number | null;
+  capacity_kw: Decimal | null;
+  created_by: number | null;
+  ended_by: number | null;
+  ended_at: Date | null;
+  created_at: CreatedAt;
+  updated_at: UpdatedAt;
+}
+
+export interface DocSequencesTable {
+  prefix: string;
+  day: string;
+  last_no: number;
+}
+
+/** 填单页的内容，存在采购单的 draft 里。没填完也能存。 */
+export interface OrderContent {
+  projectId: number | null;
+  supplierId: number | null;
+  items: Array<{
+    materialId: number;
+    unitPrice: string;
+    quantity: string;
+    /** 填的时候看到的单位和换算，提交时核对有没有被别人改过 */
+    unitKey: string;
+  }>;
+  freight: string;
+  expectedOn: string | null;
+  deliveryType: DeliveryType;
+  address: string;
+  receiver: string;
+  remark: string;
+  urgent: boolean;
+  urgentReason: string;
+}
+
+export interface PurchaseOrdersTable {
+  id: Generated<number>;
+  order_no: string | null;
+  client_key: string;
+  status: ColumnType<OrderStatus, OrderStatus | undefined, OrderStatus>;
+  draft: ColumnType<OrderContent | null, string | null, string | null>;
+  rev: ColumnType<number, number | undefined, number>;
+  version: ColumnType<number, number | undefined, number>;
+  project_id: number | null;
+  supplier_id: number | null;
+  summary: ColumnType<string, string | undefined, string>;
+  freight: ColumnType<number, number | undefined, number>;
+  total: ColumnType<number, number | undefined, number>;
+  urgent: ColumnType<number, number | undefined, number>;
+  urgent_reason: string | null;
+  expected_on: string | null;
+  delivery_type: ColumnType<DeliveryType, DeliveryType | undefined, DeliveryType>;
+  address: string | null;
+  receiver: string | null;
+  remark: string | null;
+  created_by: number;
+  submitted_by: number | null;
+  submitted_at: Date | null;
+  approved_by: number | null;
+  approved_at: Date | null;
+  approved_amount: number | null;
+  reject_reason: string | null;
+  voided_by: number | null;
+  voided_at: Date | null;
+  void_reason: string | null;
+  deleted_at: Date | null;
+  source: ColumnType<string, string | undefined, string>;
+  created_at: CreatedAt;
+  updated_at: UpdatedAt;
+}
+
+export interface PurchaseOrderItemsTable {
+  id: Generated<number>;
+  order_id: number;
+  version: number;
+  line_no: number;
+  material_id: number;
+  original_material_id: number | null;
+  name: string;
+  spec: string;
+  price_unit: string;
+  stock_unit: string;
+  units_per_stock: Decimal;
+  quantity: Decimal;
+  price_quantity: Decimal;
+  unit_price: Decimal;
+  amount: number;
+  last_price: Decimal | null;
+  last_date: string | null;
+  last_supplier: string | null;
+  created_at: CreatedAt;
+}
+
+export interface OrderApprovalsTable {
+  id: Generated<number>;
+  order_id: number;
+  version: number;
+  action: 'approve' | 'reject';
+  approver_id: number;
+  reason: string | null;
+  is_batch: number;
+  snapshot: ColumnType<unknown, string, never>;
+  on_behalf_of: number | null;
+  created_at: CreatedAt;
+}
+
+export interface UserPrefsTable {
+  user_id: number;
+  project_id: number | null;
+  delivery_type: DeliveryType;
+  address: string | null;
+  receiver: string | null;
+  updated_at: UpdatedAt;
+}
+
 export interface Database {
+  projects: ProjectsTable;
+  doc_sequences: DocSequencesTable;
+  purchase_orders: PurchaseOrdersTable;
+  purchase_order_items: PurchaseOrderItemsTable;
+  order_approvals: OrderApprovalsTable;
+  user_prefs: UserPrefsTable;
   users: UsersTable;
   user_roles: UserRolesTable;
   invite_codes: InviteCodesTable;

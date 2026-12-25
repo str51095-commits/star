@@ -4,6 +4,7 @@ import { hasRole, requireRole, requireUser } from '../auth/guards.js';
 import { cosConfigured, type Config } from '../config.js';
 import type { DB } from '../db/index.js';
 import { addDays, daysUntil, todayCN } from '../lib/dates.js';
+import { orderTodos } from '../orders/routes.js';
 import { readCertInfo } from './cert.js';
 
 export async function systemRoutes(app: FastifyInstance, opts: { db: DB; config: Config }) {
@@ -14,7 +15,7 @@ export async function systemRoutes(app: FastifyInstance, opts: { db: DB; config:
     return { ok: true };
   });
 
-  /** 我的待办。第 1 个模块只有管理员的事项，后面的模块会陆续加上单据。 */
+  /** 我的待办。管理员的事项、单据、资质到期；后面的模块会陆续加。 */
   app.get('/todos', async (req) => {
     const auth = requireUser(req);
     const items: Array<{ key: string; title: string; detail?: string | null; link: string; level: 'normal' | 'warn' }> = [];
@@ -42,6 +43,7 @@ export async function systemRoutes(app: FastifyInstance, opts: { db: DB; config:
         items.push({ key: `alert_${a.id}`, title: a.title, detail: a.detail, link: '/admin/system', level: 'warn' });
       }
     }
+    items.push(...(await orderTodos(db, auth)));
     // 供应商资质到期前 30 天提醒（已经暂停、拉黑的供应商不提醒）
     if (hasRole(auth, 'buyer', 'admin')) {
       const quals = await db

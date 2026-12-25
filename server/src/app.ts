@@ -16,6 +16,8 @@ import { cosStorage, type FileStorage } from './files/storage.js';
 import { importRoutes } from './imports/routes.js';
 import { AppError } from './lib/errors.js';
 import { materialRoutes } from './materials/routes.js';
+import { orderRoutes } from './orders/routes.js';
+import { projectRoutes } from './projects/routes.js';
 import { supplierRoutes } from './suppliers/routes.js';
 import { systemRoutes } from './system/routes.js';
 
@@ -98,6 +100,8 @@ export async function buildApp({ config, db, logger = false, storage = cosStorag
   await app.register(adminAlertRoutes, { prefix: '/api/admin/alerts', db });
   await app.register(materialRoutes, { prefix: '/api/materials', db });
   await app.register(supplierRoutes, { prefix: '/api/suppliers', db, storage });
+  await app.register(projectRoutes, { prefix: '/api/projects', db });
+  await app.register(orderRoutes, { prefix: '/api/orders', db, storage });
   await app.register(attachmentRoutes, { prefix: '/api/attachments', db, storage });
   await app.register(importRoutes, { prefix: '/api/imports', db });
   await app.register(systemRoutes, { prefix: '/api', db, config });

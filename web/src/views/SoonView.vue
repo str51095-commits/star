@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router';
 import PageHeader from '../components/PageHeader.vue';
 
 const route = useRoute();
-const names: Record<string, string> = { purchase: '我要采购', orders: '我的单据', receive: '到货验收' };
+const names: Record<string, string> = { receive: '到货验收' };
 const title = computed(() => names[String(route.params.name)] ?? '即将上线');
 </script>
 

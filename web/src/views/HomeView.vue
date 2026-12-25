@@ -12,6 +12,7 @@ const refreshing = ref(false);
 const error = ref('');
 
 const isAdmin = computed(() => hasRole('admin'));
+const canProjects = computed(() => hasRole('gm', 'buyer', 'admin'));
 const canImport = computed(() => hasRole('buyer', 'admin'));
 
 async function load() {
@@ -31,9 +32,9 @@ async function load() {
 onMounted(load);
 
 const bigButtons = [
-  { key: 'purchase', label: '我要采购', icon: 'add-o', color: '#1677ff' },
-  { key: 'orders', label: '我的单据', icon: 'orders-o', color: '#16a34a' },
-  { key: 'receive', label: '到货验收', icon: 'logistics', color: '#ea580c' },
+  { to: '/order/new', label: '我要采购', icon: 'add-o', color: '#1677ff' },
+  { to: '/orders', label: '我的单据', icon: 'orders-o', color: '#16a34a' },
+  { to: '/soon/receive', label: '到货验收', icon: 'logistics', color: '#ea580c' },
 ];
 </script>
 
@@ -50,7 +51,7 @@ const bigButtons = [
       </div>
 
       <div class="big-buttons">
-        <button v-for="b in bigButtons" :key="b.key" class="big" type="button" @click="router.push(`/soon/${b.key}`)">
+        <button v-for="b in bigButtons" :key="b.to" class="big" type="button" @click="router.push(b.to)">
           <van-icon :name="b.icon" size="30" :color="b.color" />
           <span>{{ b.label }}</span>
         </button>
@@ -82,6 +83,7 @@ const bigButtons = [
 
       <div class="section-title">资料</div>
       <van-cell-group inset>
+        <van-cell v-if="canProjects" title="项目管理" icon="location-o" is-link to="/projects" />
         <van-cell title="物资库（看历史价格）" icon="cluster-o" is-link to="/materials" />
         <van-cell title="供应商" icon="shop-o" is-link to="/suppliers" />
         <van-cell v-if="canImport" title="Excel 导入" icon="down" is-link to="/import" />

@@ -9,9 +9,12 @@ import type { SupplierDetail } from '../../types';
 
 const route = useRoute();
 const router = useRouter();
-const id = Number(route.params.id) || 0;
-const full = hasRole('buyer', 'admin');
-const form = reactive({ name: '', contact: '', phone: '', creditCode: '', address: '', mainProducts: '', invoiceInfo: '' });
+/** embedded：在填单页的弹窗里当场新增，只填全称、联系人和电话 */
+const props = defineProps<{ embedded?: boolean; initialName?: string }>();
+const emit = defineEmits<{ created: [id: number]; close: [] }>();
+const id = props.embedded ? 0 : Number(route.params.id) || 0;
+const full = !props.embedded && hasRole('buyer', 'admin');
+const form = reactive({ name: props.initialName ?? '', contact: '', phone: '', creditCode: '', address: '', mainProducts: '', invoiceInfo: '' });
 const loading = ref(!!id);
 const saving = ref(false);
 const loadError = ref('');
@@ -45,15 +48,17 @@ async function save() {
     } else {
       const r = await api.post<{ id: number }>('/suppliers', body);
       showToast({ message: '已新增', type: 'success' });
-      await router.replace(`/suppliers/${r.id}`);
+      if (props.embedded) emit('created', r.id);
+      else await router.replace(`/suppliers/${r.id}`);
     }
   } catch (err) {
     error.value = errorMessage(err);
     const existing = err instanceof ApiError ? Number(err.data.existingId) || 0 : 0;
     if (existing) {
       try {
-        await showConfirmDialog({ title: '已经有了', message: error.value, confirmButtonText: '去看看', cancelButtonText: '留在这里' });
-        await router.replace(`/suppliers/${existing}`);
+        await showConfirmDialog({ title: '已经有了', message: error.value, confirmButtonText: props.embedded ? '就用它' : '去看看', cancelButtonText: '留在这里' });
+        if (props.embedded) emit('created', existing);
+        else await router.replace(`/suppliers/${existing}`);
       } catch {
         // 留在这里继续改
       }
@@ -66,7 +71,10 @@ async function save() {
 
 <template>
   <div class="page">
-    <PageHeader :title="id ? '编辑供应商' : '新增供应商'" />
+    <div v-if="embedded" class="sheet-title">
+      新增供应商<button type="button" class="nav-link plain" @click="emit('close')">返回搜索</button>
+    </div>
+    <PageHeader v-else :title="id ? '编辑供应商' : '新增供应商'" />
     <div v-if="loading" class="center-loading"><van-loading /></div>
     <van-empty v-else-if="loadError" image="error" :description="loadError" />
     <form v-else @submit.prevent="save">

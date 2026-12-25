@@ -3,7 +3,7 @@ import type { Database } from '../db/schema.js';
 import { divRound, fromScaled, toScaled } from '../lib/decimal.js';
 import { initials, materialKey, searchText } from '../lib/text.js';
 
-type Conn = Kysely<Database> | Transaction<Database>;
+export type Conn = Kysely<Database> | Transaction<Database>;
 
 export const CATEGORIES = ['组件', '逆变器', '电缆', '并网柜', '支架', '其他'];
 
@@ -85,40 +85,8 @@ export async function applyAliases(trx: Transaction<Database>, id: number, want:
   return { added: added.map(([, a]) => a), removed: removed.map((a) => a.alias) };
 }
 
-export interface PricePoint {
-  key: string;
-  date: string;
-  supplierId: number;
-  supplier: string;
-  project: string | null;
-  unitPrice: string;
-  quantity: string | null;
-}
-
-/**
- * 一种物资的历史采购价格，最近的在前。
- * 现在只有 Excel 导入的；做采购单模块时，把已批准的采购单价也并进来（D1）。
- */
-export async function priceHistory(db: Conn, materialId: number): Promise<PricePoint[]> {
-  const rows = await db
-    .selectFrom('imported_prices as p')
-    .innerJoin('suppliers as s', 's.id', 'p.supplier_id')
-    .select(['p.id', 'p.purchased_on', 'p.unit_price', 'p.quantity', 'p.project_name', 's.id as supplier_id', 's.name as supplier'])
-    .where('p.material_id', '=', materialId)
-    .where('p.voided_at', 'is', null)
-    .orderBy('p.purchased_on', 'desc')
-    .orderBy('p.id', 'desc')
-    .execute();
-  return rows.map((r) => ({
-    key: `i${r.id}`,
-    date: r.purchased_on,
-    supplierId: r.supplier_id,
-    supplier: r.supplier,
-    project: r.project_name,
-    unitPrice: fromScaled(toScaled(r.unit_price, 6)!, 6, 2),
-    quantity: r.quantity === null ? null : fromScaled(toScaled(r.quantity, 3)!, 3),
-  }));
-}
+export { priceHistory, type PricePoint } from './prices.js';
+import type { PricePoint } from './prices.js';
 
 /** 上次价、最低价、平均价（每次采购的单价直接平均） */
 export function priceStats(points: PricePoint[]) {

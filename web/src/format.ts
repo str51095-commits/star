@@ -62,4 +62,23 @@ export function isWeChat(): boolean {
   return /MicroMessenger/i.test(navigator.userAgent);
 }
 
+/** 2026-12-15 → 12-15，不是今年的带上年份 */
+export function fmtDay(d: string): string {
+  return d.startsWith(String(new Date().getFullYear())) ? d.slice(5) : d;
+}
+
+export const orderTag = {
+  draft: 'default',
+  to_fill: 'warning',
+  pending: 'primary',
+  rejected: 'danger',
+  to_pay: 'success',
+  revising: 'warning',
+  to_receive: 'primary',
+  partial: 'primary',
+  to_invoice: 'warning',
+  done: 'success',
+  voided: 'default',
+} as const;
+
 export const supplierTag = { new: 'primary', normal: 'success', paused: 'warning', blacklisted: 'danger' } as const;

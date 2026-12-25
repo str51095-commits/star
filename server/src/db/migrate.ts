@@ -8,15 +8,17 @@ import { createDb, MYSQL_TLS } from './index.js';
 import * as m0001 from './migrations/0001_login_permissions.js';
 import * as m0002 from './migrations/0002_materials_suppliers.js';
 import * as m0003 from './migrations/0003_void_import.js';
+import * as m0004 from './migrations/0004_orders.js';
 
 const MIGRATIONS: Record<string, Migration> = {
   '0001_login_permissions': m0001,
   '0002_materials_suppliers': m0002,
   '0003_void_import': m0003,
+  '0004_orders': m0004,
 };
 
 /** 只能新增、不能修改的表 */
-const APPEND_ONLY_TABLES = new Set(['operation_logs']);
+const APPEND_ONLY_TABLES = new Set(['operation_logs', 'order_approvals']);
 /** 程序只需要读的表 */
 const READ_ONLY_TABLES = new Set(['kysely_migration', 'kysely_migration_lock']);
 

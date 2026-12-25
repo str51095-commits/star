@@ -1,10 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { requireUser } from '../auth/guards.js';
+import type { AuthInfo } from '../auth/session.js';
 import type { DB } from '../db/index.js';
 import { AppError, badRequest, notFound } from '../lib/errors.js';
 import { idParam } from '../lib/params.js';
 import { cleanText, errMessage } from '../lib/text.js';
+import { canView } from '../orders/service.js';
 import type { FileStorage } from './storage.js';
 
 export const MAX_FILE = 20 * 1024 * 1024;
@@ -67,11 +69,24 @@ const VIEWABLE_BY_ALL = new Set(['supplier_qualification']);
 export async function attachmentRoutes(app: FastifyInstance, opts: { db: DB; storage: FileStorage | null }) {
   const { db, storage } = opts;
 
+  async function viewable(auth: AuthInfo, a: { owner_type: string; owner_id: number }): Promise<boolean> {
+    if (VIEWABLE_BY_ALL.has(a.owner_type)) return true;
+    // 合同、报价单：能看这张单的人才能看
+    if (a.owner_type !== 'order_contract') return false;
+    const o = await db
+      .selectFrom('purchase_orders')
+      .select(['status', 'created_by', 'submitted_by'])
+      .where('id', '=', a.owner_id)
+      .where('deleted_at', 'is', null)
+      .executeTakeFirst();
+    return !!o && canView(auth, o);
+  }
+
   /** 看附件：先核对登录和权限，再由服务器从 COS 取出来，不给外部链接（D16） */
   app.get('/:id', async (req, reply) => {
-    requireUser(req);
+    const auth = requireUser(req);
     const a = await db.selectFrom('attachments').selectAll().where('id', '=', idParam(req)).executeTakeFirst();
-    if (!a || a.voided_at || !VIEWABLE_BY_ALL.has(a.owner_type)) throw notFound('找不到这个附件');
+    if (!a || a.voided_at || !(await viewable(auth, a))) throw notFound('找不到这个附件');
     let body: Buffer;
     try {
       body = await storageOrFail(storage).get(a.storage_key);

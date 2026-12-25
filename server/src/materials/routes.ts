@@ -10,6 +10,7 @@ import { writeLog } from '../lib/oplog.js';
 import { idParam, pageQuery } from '../lib/params.js';
 import { cleanText, isDuplicate, materialKey, normalizeUnit, searchPatterns } from '../lib/text.js';
 import { parse } from '../lib/validate.js';
+import { pricePoints, usedInOrders } from './prices.js';
 import { applyAliases, CATEGORIES, insertMaterial, priceHistory, priceStats, refreshSearch } from './service.js';
 
 const text = (label: string, max: number) =>
@@ -85,9 +86,7 @@ export async function materialRoutes(app: FastifyInstance, opts: { db: DB }) {
         'category',
         'price_unit',
         'stock_unit',
-        sql<string | null>`(select p.unit_price from imported_prices p where p.material_id = materials.id and p.voided_at is null order by p.purchased_on desc, p.id desc limit 1)`.as(
-          'last_price',
-        ),
+        'units_per_stock',
       ])
       .where(filter)
       .orderBy('name_py')
@@ -97,6 +96,11 @@ export async function materialRoutes(app: FastifyInstance, opts: { db: DB }) {
       .limit(limit)
       .offset(offset)
       .execute();
+    const last = new Map<number, string>();
+    // 最近的在前，每种物资只取第一条
+    for (const p of await pricePoints(db, { materialIds: rows.map((r) => r.id) })) {
+      if (!last.has(p.materialId)) last.set(p.materialId, p.unitPrice);
+    }
     return {
       total: Number(total.n),
       items: rows.map((r) => ({
@@ -106,7 +110,8 @@ export async function materialRoutes(app: FastifyInstance, opts: { db: DB }) {
         category: r.category,
         priceUnit: r.price_unit,
         stockUnit: r.stock_unit,
-        lastPrice: r.last_price ? trimDecimal(r.last_price, 2) : null,
+        unitsPerStock: trimDecimal(r.units_per_stock),
+        lastPrice: last.get(r.id) ?? null,
       })),
     };
   });
@@ -150,7 +155,7 @@ export async function materialRoutes(app: FastifyInstance, opts: { db: DB }) {
         unitsPerStock: trimDecimal(m.units_per_stock),
         lowStock: m.low_stock === null ? null : trimDecimal(m.low_stock),
         aliases: aliases.map((a) => a.alias),
-        priceUnitLocked: all.length > 0,
+        priceUnitLocked: all.length > 0 || (await usedInOrders(db, id)),
       },
       suppliers,
       stats: priceStats(points),
@@ -202,7 +207,7 @@ export async function materialRoutes(app: FastifyInstance, opts: { db: DB }) {
         if (old.status !== 'active') throw badRequest('这种物资已经合并到别的物资了，不能再修改');
         if (old.price_unit !== units.priceUnit) {
           const used = await trx.selectFrom('imported_prices').select('id').where('material_id', '=', id).where('voided_at', 'is', null).limit(1).executeTakeFirst();
-          if (used) throw badRequest('这种物资已经有历史价格，计价单位不能再改，否则以前的价格就对不上了');
+          if (used || (await usedInOrders(trx, id))) throw badRequest('这种物资已经有历史价格或采购单，计价单位不能再改，否则以前的价格就对不上了');
         }
         const next = {
           name: b.name,
@@ -280,6 +285,13 @@ export async function materialRoutes(app: FastifyInstance, opts: { db: DB }) {
         .set({ original_material_id: sql`coalesce(original_material_id, material_id)`, material_id: intoId })
         .where('material_id', '=', id)
         .executeTakeFirst();
+
+      // 采购单里的也一起归过去，单据上仍显示当时的名称
+      await trx
+        .updateTable('purchase_order_items')
+        .set({ original_material_id: sql`coalesce(original_material_id, material_id)`, material_id: intoId })
+        .where('material_id', '=', id)
+        .execute();
 
       const [fromAliases, intoAliases] = await Promise.all(
         [id, intoId].map((m) =>

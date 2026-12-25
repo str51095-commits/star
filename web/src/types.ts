@@ -95,6 +95,7 @@ export interface MaterialRow {
   category: string;
   priceUnit: string;
   stockUnit: string;
+  unitsPerStock: string;
   lastPrice: string | null;
 }
 
@@ -207,4 +208,146 @@ export interface ImportBatch {
   voidedBy: string | null;
   voidedAt: string | null;
   canVoid: boolean;
+}
+
+export interface Project {
+  id: number;
+  name: string;
+  status: 'active' | 'ended';
+  isStock: boolean;
+  createdAt: string;
+  endedAt: string | null;
+}
+
+export type OrderStatus = 'draft' | 'to_fill' | 'pending' | 'rejected' | 'to_pay' | 'revising' | 'to_receive' | 'partial' | 'to_invoice' | 'done' | 'voided';
+export type DeliveryType = 'warehouse' | 'site';
+
+export interface OrderContent {
+  projectId: number | null;
+  supplierId: number | null;
+  items: Array<{ materialId: number; unitPrice: string; quantity: string; unitKey: string }>;
+  freight: string;
+  expectedOn: string | null;
+  deliveryType: DeliveryType;
+  address: string;
+  receiver: string;
+  remark: string;
+  urgent: boolean;
+  urgentReason: string;
+}
+
+export interface Compare {
+  last: string;
+  lastDate: string;
+  lastSupplier: string;
+  min?: string;
+  avg?: string;
+  count?: number;
+}
+export interface PriceChange {
+  diff: string;
+  pct: string;
+  over: boolean;
+}
+export interface OrderFlags {
+  urgent: boolean;
+  newSupplier: boolean;
+  overRise: boolean;
+  maxPct: string | null;
+}
+
+export interface OrderRow {
+  id: number;
+  orderNo: string | null;
+  status: OrderStatus;
+  statusLabel: string;
+  summary: string;
+  project: string | null;
+  supplier: string | null;
+  creator: string;
+  total: string;
+  urgent: boolean;
+  time: string;
+  canEdit: boolean;
+}
+
+export interface PendingRow {
+  id: number;
+  orderNo: string;
+  version: number;
+  summary: string;
+  project: string;
+  supplier: string;
+  creator: string;
+  total: string;
+  submittedAt: string;
+  flags: OrderFlags;
+  self: boolean;
+  batch: boolean;
+}
+
+export interface OrderItem {
+  materialId: number;
+  name: string;
+  spec: string;
+  priceUnit: string;
+  stockUnit: string;
+  unitsPerStock: string;
+  unitKey: string;
+  unitPrice: string;
+  quantity: string;
+  amount: string | null;
+  compare: Compare | null;
+  change: PriceChange | null;
+}
+export interface OrderFile {
+  id: number;
+  name: string;
+  mime: string;
+  size: number;
+}
+export interface OrderDetail {
+  order: {
+    id: number;
+    orderNo: string | null;
+    status: OrderStatus;
+    statusLabel: string;
+    rev: number;
+    version: number;
+    project: { id: number; name: string } | null;
+    supplier: { id: number; name: string; status: SupplierRow['status']; statusLabel: string } | null;
+    freight: string;
+    total: string;
+    urgent: boolean;
+    urgentReason: string | null;
+    expectedOn: string | null;
+    deliveryType: DeliveryType;
+    address: string | null;
+    receiver: string | null;
+    remark: string | null;
+    creator: string;
+    submitter: string | null;
+    submittedAt: string | null;
+    approver: string | null;
+    approvedAt: string | null;
+    rejectReason: string | null;
+    voidReason: string | null;
+    voidedBy: string | null;
+    voidedAt: string | null;
+  };
+  items: OrderItem[];
+  flags: OrderFlags;
+  content: OrderContent | null;
+  files: OrderFile[];
+  filesEnabled: boolean;
+  logs: Array<{ id: number; action: string; label: string; by: string | null; at: string; detail: Record<string, unknown> | null }>;
+  can: Record<'edit' | 'handoff' | 'remove' | 'approve' | 'approveBlockedSelf' | 'revise' | 'void' | 'delivery' | 'files' | 'copy', boolean>;
+}
+
+export interface OrderForm {
+  prefs: { project: { id: number; name: string } | null; deliveryType: DeliveryType; address: string; receiver: string } | null;
+  suppliers: Array<{ id: number; name: string; status: SupplierRow['status']; statusLabel: string }>;
+  materials: MaterialRow[];
+  filesEnabled: boolean;
+  canCreate: boolean;
 }

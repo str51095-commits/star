@@ -121,3 +121,81 @@ body {
   color: #0958d9;
   font-weight: 500;
 }
+
+/* 弹出面板里的标题 */
+.sheet-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 56px 8px 16px;
+  font-size: 17px;
+  font-weight: 600;
+}
+.nav-link.plain {
+  padding: 4px;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  font-weight: 400;
+}
+
+/* 涨价红，降价绿 */
+.up {
+  color: var(--xh-danger);
+}
+.down {
+  color: #15803d;
+}
+
+/* 固定在底部的一排按钮 */
+.bottom-bar {
+  position: fixed;
+  z-index: 10;
+  bottom: 0;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 720px;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  background: #fff;
+  box-shadow: 0 -1px 6px rgb(0 0 0 / 8%);
+}
+.bottom-bar .van-button {
+  flex: 1;
+  font-size: 17px;
+}
+.with-bar {
+  padding-bottom: calc(96px + env(safe-area-inset-bottom));
+}
+
+/* 从底部弹出的选择面板 */
+.picker {
+  display: flex;
+  flex-direction: column;
+  height: 88%;
+}
+.picker-list {
+  flex: 1;
+  overflow-y: auto;
+}
+.picker-list .van-cell__title {
+  flex: 2;
+}
+.picker-foot {
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid #eceef1;
+}
+.picker > .page {
+  flex: 1;
+  overflow-y: auto;
+  background: var(--xh-bg);
+}
+.van-popup--bottom {
+  max-width: 720px;
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+}

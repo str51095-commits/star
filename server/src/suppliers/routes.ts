@@ -7,12 +7,12 @@ import type { Database, SupplierStatus } from '../db/schema.js';
 import { MAX_FILE, saveAttachment, storageOrFail } from '../files/attachments.js';
 import type { FileStorage } from '../files/storage.js';
 import { daysUntil } from '../lib/dates.js';
-import { trimDecimal } from '../lib/decimal.js';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { writeLog } from '../lib/oplog.js';
 import { idParam, pageQuery } from '../lib/params.js';
 import { cleanText, isDuplicate, searchPatterns, supplierKey } from '../lib/text.js';
 import { parse } from '../lib/validate.js';
+import { pricePoints } from '../materials/prices.js';
 import {
   BANK_ACCOUNT_MESSAGE,
   insertSupplier,
@@ -150,16 +150,7 @@ export async function supplierRoutes(app: FastifyInstance, opts: { db: DB; stora
     // 历史成交价属于"合作统计"，只有这几个角色能看
     const canStats = hasRole(auth, 'gm', 'buyer', 'finance', 'admin');
     const prices = canStats
-      ? await db
-          .selectFrom('imported_prices as p')
-          .innerJoin('materials as m', 'm.id', 'p.material_id')
-          .select(['p.id', 'p.purchased_on', 'p.unit_price', 'p.quantity', 'p.project_name', 'm.id as material_id', 'm.name', 'm.spec', 'm.price_unit'])
-          .where('p.supplier_id', '=', id)
-          .where('p.voided_at', 'is', null)
-          .orderBy('p.purchased_on', 'desc')
-          .orderBy('p.id', 'desc')
-          .limit(200)
-          .execute()
+      ? (await pricePoints(db, { supplierId: id })).slice(0, 200)
       : null;
     return {
       supplier: {
@@ -187,14 +178,14 @@ export async function supplierRoutes(app: FastifyInstance, opts: { db: DB; stora
       })),
       prices:
         prices?.map((p) => ({
-          key: `i${p.id}`,
-          date: p.purchased_on,
-          materialId: p.material_id,
-          material: [p.name, p.spec].filter(Boolean).join(' '),
-          priceUnit: p.price_unit,
-          unitPrice: trimDecimal(p.unit_price, 2),
-          quantity: p.quantity === null ? null : trimDecimal(p.quantity),
-          project: p.project_name,
+          key: p.key,
+          date: p.date,
+          materialId: p.materialId,
+          material: p.material,
+          priceUnit: p.priceUnit,
+          unitPrice: p.unitPrice,
+          quantity: p.quantity,
+          project: p.project,
         })) ?? null,
       filesEnabled: storage !== null,
       can: { edit: hasRole(auth, 'buyer', 'admin'), setStatus: hasRole(auth, 'gm', 'admin') },
