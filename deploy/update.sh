@@ -7,6 +7,7 @@ need_root
 need_env
 
 SRC_URL="${XH_SOURCE_URL:-https://github.com/str51095-commits/star/archive/refs/heads/claude/new-session-k7fr1v.tar.gz}"
+SRC_URL2="${XH_SOURCE_URL2:-https://codeload.github.com/str51095-commits/star/tar.gz/refs/heads/claude/new-session-k7fr1v}"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -14,8 +15,22 @@ step "1/5 获取新版本代码"
 if [ $# -ge 1 ]; then
   cp "$1" "$tmp/src.tar.gz"
 else
-  if ! curl -fL --retry 3 --connect-timeout 15 -o "$tmp/src.tar.gz" "$SRC_URL"; then
-    red "从 GitHub 下载失败。可以先在电脑上下载代码包，再上传到服务器，然后运行："
+  # 国内连 GitHub 时好时坏：卡住 20 秒就断开重来，两个官方地址轮流试
+  ok=0
+  for i in $(seq 1 10); do
+    url="$SRC_URL"
+    if [ $((i % 2)) -eq 0 ]; then url="$SRC_URL2"; fi
+    echo "第 $i 次下载……"
+    if curl -fsSL --connect-timeout 15 --speed-limit 1000 --speed-time 20 --max-time 300 -o "$tmp/src.tar.gz" "$url" \
+      && gzip -t "$tmp/src.tar.gz" 2>/dev/null; then
+      ok=1
+      break
+    fi
+    sleep 3
+  done
+  if [ $ok -ne 1 ]; then
+    red "试了 10 次都没从 GitHub 下载成功。系统没有任何改动，可以照常使用。"
+    echo "可以过一会儿再运行，或者把代码包上传到服务器，然后运行："
     echo "  sudo bash deploy/update.sh 上传的文件路径"
     exit 1
   fi
