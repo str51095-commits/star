@@ -75,6 +75,11 @@ const router = createRouter({
       meta: { admin: true, title: '邀请二维码' },
     },
     {
+      path: '/admin/push',
+      component: () => import('./views/admin/PushView.vue'),
+      meta: { admin: true, title: '微信推送' },
+    },
+    {
       path: '/admin/system',
       component: () => import('./views/admin/SystemView.vue'),
       meta: { admin: true, title: '系统状态' },

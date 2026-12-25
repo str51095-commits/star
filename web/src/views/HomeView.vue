@@ -94,6 +94,7 @@ const bigButtons = [
         <van-cell-group inset>
           <van-cell title="员工管理" icon="friends-o" is-link to="/admin/users" />
           <van-cell title="邀请二维码" icon="qr" is-link to="/admin/invites" />
+          <van-cell title="微信推送" icon="chat-o" is-link to="/admin/push" />
           <van-cell title="系统状态（备份、证书）" icon="shield-o" is-link to="/admin/system" />
         </van-cell-group>
       </template>

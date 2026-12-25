@@ -26,6 +26,13 @@ else
   yellow "还没设置 COS：sudo bash deploy/config-cos.sh"
 fi
 
+step "微信推送"
+if [ -n "$(env_get PUSHPLUS_TOKEN)" ]; then
+  echo "已设置 PushPlus 消息令牌"
+else
+  yellow "还没设置：sudo bash deploy/config-push.sh"
+fi
+
 step "服务器资源"
 free -h | head -n 2
 df -h "$XH_DIR" | tail -n 1

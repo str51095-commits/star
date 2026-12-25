@@ -31,6 +31,12 @@ export interface Config {
   /** HTTPS 证书文件，用于检查是否快过期。 */
   certFile: string;
   cos: CosConfig;
+  /** 系统网址，如 https://1.2.3.4，推送里的链接和回调用 */
+  publicUrl: string;
+  /** PushPlus 消息令牌。只给后台任务进程，接口进程拿不到。 */
+  pushplusToken: string;
+  /** 发送接口地址；只有测试时才换 */
+  pushplusUrl: string;
   /** 收款账号加密用的密钥（base64，32 字节）。第 5 个模块开始使用。 */
   dataEncryptionKey: string;
 }
@@ -69,6 +75,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       backupBucket: str(env, 'COS_BACKUP_BUCKET'),
       filesBucket: str(env, 'COS_FILES_BUCKET'),
     },
+    publicUrl: str(env, 'PUBLIC_URL').replace(/\/+$/, ''),
+    pushplusToken: str(env, 'PUSHPLUS_TOKEN'),
+    pushplusUrl: str(env, 'PUSHPLUS_URL', 'https://www.pushplus.plus/send'),
     dataEncryptionKey: str(env, 'DATA_ENCRYPTION_KEY'),
   };
 }

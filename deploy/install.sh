@@ -158,6 +158,9 @@ COS_REGION=
 COS_BACKUP_BUCKET=
 COS_FILES_BUCKET=
 
+# 微信推送（PushPlus 消息令牌）。用 sudo bash deploy/config-push.sh 填写，不用手改
+PUSHPLUS_TOKEN=
+
 # 其他（一般不用改）
 CERT_MODE=${XH_CERT_MODE:-letsencrypt}
 BACKUP_HOUR=3

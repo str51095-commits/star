@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { requireRole } from '../auth/guards.js';
 import { activeRoles, revokeUserSessions } from '../auth/session.js';
 import type { DB } from '../db/index.js';
+import { enqueueTest } from '../notify/messages.js';
 import type { Database, Role, UserStatus } from '../db/schema.js';
 import { badRequest, notFound } from '../lib/errors.js';
 import { writeLog } from '../lib/oplog.js';
@@ -33,6 +34,8 @@ const ACTION_LABELS: Record<string, string> = {
   login_locked: '输错太多次被锁定',
   logout: '退出登录',
   init_admin: '部署时创建管理员',
+  set_push: '修改微信推送设置',
+  push_test: '发送测试消息',
   cli_reset_password: '在服务器上重置密码',
 };
 
@@ -177,6 +180,9 @@ export async function adminUserRoutes(app: FastifyInstance, opts: { db: DB }) {
         rejectReason: u.reject_reason,
         disabledAt: u.disabled_at,
         disableReason: u.disable_reason,
+        pushMode: u.push_mode,
+        // 只显示最后 4 位，够核对就行
+        pushTokenTail: u.pushplus_to_token ? u.pushplus_to_token.slice(-4) : null,
       },
       devices: devices.map((d) => ({
         id: d.id,
@@ -284,6 +290,50 @@ export async function adminUserRoutes(app: FastifyInstance, opts: { db: DB }) {
       }
     });
     return { ok: true };
+  });
+
+  /** 微信推送：不推送 / 推送账号本人 / 好友（填好友令牌） */
+  app.put('/:id/push', async (req) => {
+    const admin = requireRole(req, 'admin');
+    const id = idParam(req);
+    const b = parse(
+      z.object({
+        mode: z.enum(['none', 'owner', 'friend'], '请选择推送方式'),
+        token: z
+          .string()
+          .trim()
+          .regex(/^[\w-]{8,100}$/, '好友令牌不对。它是一串字母和数字，请从 PushPlus 的好友列表里复制')
+          .optional(),
+      }),
+      req.body,
+    );
+    await db.transaction().execute(async (trx) => {
+      const u = await trx.selectFrom('users').select(['status', 'push_mode', 'pushplus_to_token']).where('id', '=', id).forUpdate().executeTakeFirst();
+      if (!u) throw notFound('找不到这位员工');
+      if (u.status !== 'active') throw badRequest('只有正常状态的员工才能设置推送');
+      const token = b.mode === 'friend' ? (b.token ?? u.pushplus_to_token) : null;
+      if (b.mode === 'friend' && !token) throw badRequest('请填写好友令牌');
+      // 两个人填成一样的，消息就都发到同一个微信里了
+      let same = trx.selectFrom('users').select('name').where('id', '!=', id).where('status', '=', 'active').where('push_mode', '=', b.mode);
+      if (b.mode === 'friend') same = same.where('pushplus_to_token', '=', token);
+      const other = b.mode === 'none' ? undefined : await same.executeTakeFirst();
+      if (other) throw badRequest(b.mode === 'owner' ? `${other.name} 已经设成"推送账号本人"了，只能有一个人` : `这个好友令牌已经给 ${other.name} 用了`);
+      if (u.push_mode === b.mode && u.pushplus_to_token === token) return;
+      await trx.updateTable('users').set({ push_mode: b.mode, pushplus_to_token: token }).where('id', '=', id).execute();
+      await writeLog(trx, { targetType: 'user', targetId: id, action: 'set_push', operatorId: admin.userId, detail: { mode: b.mode, tokenTail: token?.slice(-4) ?? null }, ip: req.ip });
+    });
+    return { ok: true };
+  });
+
+  app.post('/:id/push-test', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (req) => {
+    const admin = requireRole(req, 'admin');
+    const id = idParam(req);
+    const u = await db.selectFrom('users').select(['id', 'name', 'status', 'push_mode']).where('id', '=', id).executeTakeFirst();
+    if (!u) throw notFound('找不到这位员工');
+    if (u.status !== 'active' || u.push_mode === 'none') throw badRequest('请先设置并保存推送方式');
+    const messageId = await enqueueTest(db, u, admin.userId);
+    await writeLog(db, { targetType: 'user', targetId: id, action: 'push_test', operatorId: admin.userId, ip: req.ip });
+    return { messageId };
   });
 
   app.post('/:id/disable', async (req) => {

@@ -379,7 +379,47 @@ export interface UserPrefsTable {
   updated_at: UpdatedAt;
 }
 
+export type NotifyEvent = 'pending' | 'remind' | 'to_fill' | 'to_pay' | 'approved' | 'rejected' | 'test';
+export type NotifyStatus = 'queued' | 'sending' | 'sent' | 'delivered' | 'unconfirmed' | 'failed' | 'skipped';
+
+export interface NotifyMessagesTable {
+  id: Generated<number>;
+  event: NotifyEvent;
+  user_id: number;
+  order_id: number | null;
+  order_version: number | null;
+  title: string;
+  content: string;
+  content_hash: string;
+  urgent: ColumnType<number, number | undefined, number>;
+  dedupe_key: string | null;
+  status: ColumnType<NotifyStatus, NotifyStatus | undefined, NotifyStatus>;
+  attempts: ColumnType<number, number | undefined, number>;
+  next_at: ColumnType<Date, Date | undefined, Date>;
+  sent_at: Date | null;
+  finished_at: Date | null;
+  error: string | null;
+  created_by: number | null;
+  created_at: CreatedAt;
+  updated_at: UpdatedAt;
+}
+
+export interface NotifyAttemptsTable {
+  id: Generated<number>;
+  message_id: number;
+  attempt_no: number;
+  callback_key: string;
+  sent_at: Date;
+  code: string | null;
+  short_code: string | null;
+  result: 'delivered' | 'failed' | null;
+  error: string | null;
+  finished_at: Date | null;
+}
+
 export interface Database {
+  notify_messages: NotifyMessagesTable;
+  notify_attempts: NotifyAttemptsTable;
   projects: ProjectsTable;
   doc_sequences: DocSequencesTable;
   purchase_orders: PurchaseOrdersTable;

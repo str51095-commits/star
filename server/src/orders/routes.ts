@@ -16,6 +16,7 @@ import { cleanText, isDuplicate, materialKey } from '../lib/text.js';
 import { parse } from '../lib/validate.js';
 import { APPROVED_STATUSES } from '../materials/prices.js';
 import type { Conn } from '../materials/service.js';
+import { notifyOrder } from '../notify/messages.js';
 import { SUPPLIER_STATUS_LABELS } from '../suppliers/service.js';
 import {
   assertSupplierUsable,
@@ -273,6 +274,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
       await update(trx, o, { status: 'to_fill', order_no: orderNo, draft: JSON.stringify(r.content), ...headerOf(r) });
       await rememberPrefs(trx, auth.userId, r.content);
       await log(trx, req, o, 'handoff', 'to_fill');
+      await notifyOrder(trx, id, 'to_fill');
       return { orderNo };
     });
   });
@@ -355,6 +357,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
       });
       if (o.status === 'draft') await rememberPrefs(trx, auth.userId, r.content);
       await log(trx, req, o, 'submit', 'pending', { version, total: yuan(total), supplier: r.supplier!.name });
+      await notifyOrder(trx, id, 'pending');
       return { orderNo };
     });
   });
@@ -506,6 +509,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
         // 驳回后接着填：把内容放回草稿
         await update(trx, o, { status: 'rejected', reject_reason: act.reason, draft: JSON.stringify(await contentOf(trx, o)) });
         await log(trx, req, o, 'reject', 'rejected', { version, reason: act.reason });
+        await notifyOrder(trx, id, 'rejected');
         return;
       }
 
@@ -541,6 +545,8 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
         });
       }
       await log(trx, req, o, 'approve', 'to_pay', { version, total: yuan(o.total), batch: act.batch });
+      await notifyOrder(trx, id, 'to_pay');
+      await notifyOrder(trx, id, 'approved');
     });
   }
 
@@ -895,6 +901,17 @@ export async function orderTodos(db: DB, auth: AuthInfo) {
     if (Number(r.n)) {
       const u = Number(r.urgent);
       items.push({ key: 'pending_orders', title: `${r.n} 张单等你审批`, detail: u ? `其中 ${u} 张加急` : null, link: '/approvals', level: u ? 'warn' : 'normal' });
+    }
+  }
+  if (hasRole(auth, 'finance')) {
+    const r = await db
+      .selectFrom('purchase_orders')
+      .select([sql<number>`count(*)`.as('n'), sql<number>`coalesce(sum(urgent), 0)`.as('urgent')])
+      .where('status', '=', 'to_pay')
+      .executeTakeFirstOrThrow();
+    if (Number(r.n)) {
+      const u = Number(r.urgent);
+      items.push({ key: 'to_pay_orders', title: `${r.n} 张单待付款`, detail: u ? `其中 ${u} 张加急` : null, link: '/orders?scope=all&status=to_pay', level: u ? 'warn' : 'normal' });
     }
   }
   if (hasRole(auth, 'buyer')) {

@@ -1,7 +1,11 @@
-// 后台任务进程：上传备份、检查 HTTPS 证书。以后的推送排队、催办、到货超期提醒也放在这里。
+// 后台任务进程：发微信推送、催办、上传备份、检查 HTTPS 证书。以后的到货超期提醒也放在这里。
 import { loadConfig } from './config.js';
 import { createDb } from './db/index.js';
 import { raiseAlert, resolveAlert } from './lib/alerts.js';
+import { setSetting } from './lib/settings.js';
+import { pushplusChannel } from './notify/channel.js';
+import { dispatchOne, WORKER_KEY } from './notify/dispatcher.js';
+import { enqueueReminders } from './notify/messages.js';
 import { cosUploader, syncBackups } from './system/backup.js';
 import { readCertInfo } from './system/cert.js';
 
@@ -52,6 +56,28 @@ function every(ms: number, firstDelay: number, name: string, fn: () => Promise<v
   }, firstDelay);
 }
 
+const channel = config.pushplusToken && config.publicUrl ? pushplusChannel(config.pushplusUrl, config.pushplusToken) : null;
+
+/** 每 3 秒看一次队列，一次只发一条，发完再看下一条 */
+async function pushLoop() {
+  for (;;) {
+    try {
+      while (await dispatchOne(db, { channel, publicUrl: config.publicUrl }));
+    } catch (err) {
+      log(`微信推送出错：${err instanceof Error ? err.message : String(err)}`);
+    }
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+}
+
+async function pushMinuteTask() {
+  // 告诉接口进程：后台任务还在，推送设置好了没有（令牌本身不写进数据库）
+  await setSetting(db, WORKER_KEY, JSON.stringify({ configured: channel !== null, at: new Date().toISOString() }));
+  if (channel) await enqueueReminders(db);
+}
+
+void pushLoop();
+every(60 * 1000, 0, '催办检查', pushMinuteTask);
 every(10 * 60 * 1000, 30 * 1000, '备份上传', backupTask);
 every(60 * 60 * 1000, 60 * 1000, '证书检查', certTask);
 log('后台任务已启动');

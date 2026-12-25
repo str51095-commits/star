@@ -45,6 +45,8 @@ export interface UserDetail {
     rejectReason: string | null;
     disabledAt: string | null;
     disableReason: string | null;
+    pushMode: 'none' | 'owner' | 'friend';
+    pushTokenTail: string | null;
   };
   devices: Array<{ id: number; userAgent: string | null; ip: string | null; createdAt: string; lastActiveAt: string }>;
   logs: Array<{ id: number; action: string; actionLabel: string; operator: string | null; detail: unknown; createdAt: string }>;
@@ -350,4 +352,27 @@ export interface OrderForm {
   materials: MaterialRow[];
   filesEnabled: boolean;
   canCreate: boolean;
+}
+
+export interface PushStatus {
+  configured: boolean;
+  workerAlive: boolean;
+  used: number;
+  limit: number;
+  pausedUntil: string | null;
+  missing: Array<{ id: number; name: string; roles: string[] }>;
+}
+export interface PushRow {
+  id: number;
+  event: string;
+  title: string;
+  status: 'queued' | 'sending' | 'sent' | 'delivered' | 'unconfirmed' | 'failed' | 'skipped';
+  statusLabel: string;
+  attempts: number;
+  error: string | null;
+  nextAt: string | null;
+  sentAt: string | null;
+  createdAt: string;
+  user: string;
+  orderNo: string | null;
 }

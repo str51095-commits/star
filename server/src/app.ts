@@ -17,10 +17,13 @@ import { importRoutes } from './imports/routes.js';
 import { AppError } from './lib/errors.js';
 import { materialRoutes } from './materials/routes.js';
 import { orderRoutes } from './orders/routes.js';
+import { notifyCallbackRoutes, pushAdminRoutes } from './notify/routes.js';
 import { projectRoutes } from './projects/routes.js';
 import { supplierRoutes } from './suppliers/routes.js';
 import { systemRoutes } from './system/routes.js';
 
+/** 推送平台发完消息后来通知结果的地址。没有登录，靠网址里的随机码认。 */
+const CALLBACK_PREFIX = '/api/notify/callback';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 export interface BuildOptions {
@@ -48,7 +51,7 @@ export async function buildApp({ config, db, logger = false, storage = cosStorag
 
   // 防止别的网站冒用登录状态提交操作：所有修改类请求必须带上自定义请求头，且来源必须是本站
   app.addHook('onRequest', async (req) => {
-    if (!req.url.startsWith('/api/') || SAFE_METHODS.has(req.method)) return;
+    if (!req.url.startsWith('/api/') || SAFE_METHODS.has(req.method) || req.url.startsWith(`${CALLBACK_PREFIX}/`)) return;
     if (req.headers['x-requested-with'] !== 'xh') {
       throw new AppError(403, '请求来源不正确，请刷新页面后重试');
     }
@@ -104,6 +107,8 @@ export async function buildApp({ config, db, logger = false, storage = cosStorag
   await app.register(orderRoutes, { prefix: '/api/orders', db, storage });
   await app.register(attachmentRoutes, { prefix: '/api/attachments', db, storage });
   await app.register(importRoutes, { prefix: '/api/imports', db });
+  await app.register(notifyCallbackRoutes, { prefix: CALLBACK_PREFIX, db });
+  await app.register(pushAdminRoutes, { prefix: '/api/admin/push', db });
   await app.register(systemRoutes, { prefix: '/api', db, config });
 
   const indexFile = config.staticDir ? path.join(config.staticDir, 'index.html') : '';

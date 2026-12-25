@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { showConfirmDialog, showToast } from 'vant';
 import PageHeader from '../../components/PageHeader.vue';
+import PushSettings from '../../components/PushSettings.vue';
 import { api, errorMessage } from '../../api';
 import { describeDevice, fmtRelative, fmtTime } from '../../format';
 import { loadMe, session } from '../../session';
@@ -191,6 +192,8 @@ async function copyTempPw() {
           <van-button type="primary" block round :loading="busy" @click="enable">恢复使用</van-button>
         </template>
       </div>
+
+      <PushSettings v-if="u.status === 'active'" :user-id="u.id" :mode="u.pushMode" :token-tail="u.pushTokenTail" @saved="load" />
 
       <template v-if="data!.devices.length">
         <div class="section-title">正在登录的设备</div>

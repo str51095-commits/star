@@ -91,7 +91,7 @@ services:
       start_period: 20s
     logging: *logging
 
-  # 后台任务：备份上传到 COS、检查备份和证书，出问题时在首页提醒
+  # 后台任务：发微信推送、备份上传到 COS、检查备份和证书，出问题时在首页提醒
   worker:
     image: procurement-app:latest
     pull_policy: never
@@ -102,6 +102,9 @@ services:
       BACKUP_DIR: /backups
       CERT_FILE: /certs/server.crt
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY}
+      # 微信推送：令牌只给这个后台任务，网页和接口拿不到。用 sudo bash deploy/config-push.sh 填写
+      PUSHPLUS_TOKEN: ${PUSHPLUS_TOKEN:-}
+      PUBLIC_URL: https://${PUBLIC_IP}
     volumes:
       - ./data/backups:/backups:ro
       - ./data/certs:/certs:ro
