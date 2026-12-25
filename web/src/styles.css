@@ -86,3 +86,38 @@ body {
   display: flex;
   justify-content: center;
 }
+
+.nav-link {
+  color: var(--xh-primary);
+  font-size: 15px;
+  text-decoration: none;
+}
+
+/* 一排可以左右滑动的选项 */
+.chips {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.chips::-webkit-scrollbar {
+  display: none;
+}
+.chip {
+  flex: none;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid #e5e7eb;
+  border-radius: 17px;
+  background: #fff;
+  color: var(--xh-text-2);
+  font: inherit;
+  font-size: 14px;
+}
+.chip.on {
+  border-color: var(--xh-primary);
+  background: #e8f2ff;
+  color: #0958d9;
+  font-weight: 500;
+}

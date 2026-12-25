@@ -118,6 +118,127 @@ export interface BackupRunsTable {
   updated_at: UpdatedAt;
 }
 
+/** 定点小数：读出来是字符串，不经过浮点数 */
+type Decimal = string;
+export type MaterialStatus = 'active' | 'merged';
+export type SupplierStatus = 'new' | 'normal' | 'paused' | 'blacklisted';
+export type QualificationType = 'license' | 'cert';
+export type ImportType = 'suppliers' | 'materials' | 'prices';
+
+export interface MaterialsTable {
+  id: Generated<number>;
+  name: string;
+  spec: string;
+  name_key: string;
+  spec_key: string;
+  category: string;
+  price_unit: string;
+  stock_unit: string;
+  units_per_stock: Decimal;
+  name_py: string;
+  search_text: string;
+  low_stock: Decimal | null;
+  status: ColumnType<MaterialStatus, MaterialStatus | undefined, MaterialStatus>;
+  merged_into: number | null;
+  merged_by: number | null;
+  merged_at: Date | null;
+  qr_code: string | null;
+  track_warranty: ColumnType<number, number | undefined, number>;
+  created_by: number | null;
+  updated_by: number | null;
+  created_at: CreatedAt;
+  updated_at: UpdatedAt;
+}
+
+export interface MaterialAliasesTable {
+  id: Generated<number>;
+  material_id: number;
+  alias: string;
+  alias_key: string;
+  created_by: number | null;
+  created_at: CreatedAt;
+  removed_by: number | null;
+  removed_at: Date | null;
+  active_flag: ReadOnly<number | null>;
+}
+
+export interface SuppliersTable {
+  id: Generated<number>;
+  name: string;
+  name_key: string;
+  credit_code: string | null;
+  contact: string | null;
+  phone: string | null;
+  address: string | null;
+  main_products: string | null;
+  invoice_info: string | null;
+  search_text: string;
+  status: ColumnType<SupplierStatus, SupplierStatus | undefined, SupplierStatus>;
+  status_reason: string | null;
+  status_by: number | null;
+  status_at: Date | null;
+  approved_at: Date | null;
+  created_by: number | null;
+  updated_by: number | null;
+  created_at: CreatedAt;
+  updated_at: UpdatedAt;
+}
+
+export interface SupplierQualificationsTable {
+  id: Generated<number>;
+  supplier_id: number;
+  type: QualificationType;
+  name: string;
+  expires_on: string | null;
+  created_by: number;
+  created_at: CreatedAt;
+  voided_by: number | null;
+  voided_at: Date | null;
+}
+
+export interface AttachmentsTable {
+  id: Generated<number>;
+  owner_type: string;
+  owner_id: number;
+  storage_key: string;
+  file_name: string;
+  mime: string;
+  size: number;
+  sha256: string;
+  uploaded_by: number;
+  created_at: CreatedAt;
+  voided_by: number | null;
+  voided_at: Date | null;
+}
+
+export interface ImportBatchesTable {
+  id: Generated<number>;
+  type: ImportType;
+  file_name: string;
+  total_rows: number;
+  success_rows: number;
+  skipped_rows: number;
+  failed_rows: number;
+  errors: ColumnType<Array<{ row: number; message: string }> | null, string | null, never>;
+  imported_by: number;
+  created_at: CreatedAt;
+}
+
+export interface ImportedPricesTable {
+  id: Generated<number>;
+  batch_id: number;
+  material_id: number;
+  original_material_id: number | null;
+  supplier_id: number;
+  project_name: string | null;
+  purchased_on: string;
+  unit_price: Decimal;
+  quantity: Decimal | null;
+  created_at: CreatedAt;
+  voided_by: number | null;
+  voided_at: Date | null;
+}
+
 export interface Database {
   users: UsersTable;
   user_roles: UserRolesTable;
@@ -127,4 +248,11 @@ export interface Database {
   settings: SettingsTable;
   system_alerts: SystemAlertsTable;
   backup_runs: BackupRunsTable;
+  materials: MaterialsTable;
+  material_aliases: MaterialAliasesTable;
+  suppliers: SuppliersTable;
+  supplier_qualifications: SupplierQualificationsTable;
+  attachments: AttachmentsTable;
+  import_batches: ImportBatchesTable;
+  imported_prices: ImportedPricesTable;
 }

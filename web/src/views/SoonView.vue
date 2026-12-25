@@ -11,6 +11,6 @@ const title = computed(() => names[String(route.params.name)] ?? '即将上线')
 <template>
   <div class="page">
     <PageHeader :title="title" />
-    <van-empty image="search" :description="`「${title}」还在开发中，测试通过第一个模块后会按顺序做出来。`" />
+    <van-empty image="search" :description="`「${title}」还在开发中，会按顺序做出来。`" />
   </div>
 </template>

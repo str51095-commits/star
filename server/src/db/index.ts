@@ -23,6 +23,8 @@ export function createDb(cfg: DbConfig, opts: { connectionLimit?: number; multip
     database: cfg.database || undefined,
     charset: 'utf8mb4',
     timezone: 'Z',
+    // 只有日期没有时间的字段（如采购日期、到期日）原样返回 "2026-12-25"，不做时区换算
+    dateStrings: ['DATE'],
     connectionLimit: opts.connectionLimit ?? 10,
     supportBigNumbers: true,
     multipleStatements: opts.multipleStatements ?? false,

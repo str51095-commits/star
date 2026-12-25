@@ -12,6 +12,7 @@ const refreshing = ref(false);
 const error = ref('');
 
 const isAdmin = computed(() => hasRole('admin'));
+const canImport = computed(() => hasRole('buyer', 'admin'));
 
 async function load() {
   error.value = '';
@@ -77,6 +78,13 @@ const bigButtons = [
       </van-cell-group>
       <van-cell-group v-else inset>
         <van-cell title="暂时没有待办" />
+      </van-cell-group>
+
+      <div class="section-title">资料</div>
+      <van-cell-group inset>
+        <van-cell title="物资库（看历史价格）" icon="cluster-o" is-link to="/materials" />
+        <van-cell title="供应商" icon="shop-o" is-link to="/suppliers" />
+        <van-cell v-if="canImport" title="Excel 导入" icon="down" is-link to="/import" />
       </van-cell-group>
 
       <template v-if="isAdmin">

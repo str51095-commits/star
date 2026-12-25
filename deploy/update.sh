@@ -39,7 +39,11 @@ chmod 755 data/certs data/acme-webroot 2>/dev/null || true
 green "✓ 已替换"
 
 step "4/5 重新构建程序"
-dc build app
+if ! dc build app; then
+  red "新版本构建失败，还没有换上去。现在运行的仍然是原来的版本，可以照常使用。"
+  red "多半是下载慢或断网，可以过一会儿再运行一次；还不行就把上面的输出发给我。"
+  exit 1
+fi
 
 step "5/5 重启服务"
 dc up -d --remove-orphans

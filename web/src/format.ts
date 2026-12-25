@@ -61,3 +61,5 @@ export function describeDevice(ua: string | null): string {
 export function isWeChat(): boolean {
   return /MicroMessenger/i.test(navigator.userAgent);
 }
+
+export const supplierTag = { new: 'primary', normal: 'success', paused: 'warning', blacklisted: 'danger' } as const;

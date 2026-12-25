@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory, type RouteLocationNormalized } from 'vue-router';
 import { session, loadMe, hasRole } from './session';
+import type { Role } from './types';
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -7,6 +8,8 @@ declare module 'vue-router' {
     public?: boolean;
     /** 只有管理员能进 */
     admin?: boolean;
+    /** 有其中任一角色才能进 */
+    roles?: Role[];
     /** 底部显示"首页 / 我的" */
     tabbar?: boolean;
     title?: string;
@@ -27,6 +30,27 @@ const router = createRouter({
     { path: '/', component: () => import('./views/HomeView.vue'), meta: { tabbar: true, title: '首页' } },
     { path: '/mine', component: () => import('./views/MineView.vue'), meta: { tabbar: true, title: '我的' } },
     { path: '/password', component: () => import('./views/PasswordView.vue'), meta: { title: '修改密码' } },
+    { path: '/materials', component: () => import('./views/materials/MaterialsView.vue'), meta: { title: '物资库' } },
+    { path: '/materials/new', component: () => import('./views/materials/MaterialEditView.vue'), meta: { title: '新增物资' } },
+    { path: '/materials/:id(\\d+)', component: () => import('./views/materials/MaterialDetailView.vue'), meta: { title: '物资详情' } },
+    {
+      path: '/materials/:id(\\d+)/edit',
+      component: () => import('./views/materials/MaterialEditView.vue'),
+      meta: { title: '编辑物资', roles: ['buyer', 'warehouse', 'admin'] },
+    },
+    { path: '/suppliers', component: () => import('./views/suppliers/SuppliersView.vue'), meta: { title: '供应商' } },
+    { path: '/suppliers/new', component: () => import('./views/suppliers/SupplierEditView.vue'), meta: { title: '新增供应商' } },
+    { path: '/suppliers/:id(\\d+)', component: () => import('./views/suppliers/SupplierDetailView.vue'), meta: { title: '供应商详情' } },
+    {
+      path: '/suppliers/:id(\\d+)/edit',
+      component: () => import('./views/suppliers/SupplierEditView.vue'),
+      meta: { title: '编辑供应商', roles: ['buyer', 'admin'] },
+    },
+    {
+      path: '/import',
+      component: () => import('./views/ImportView.vue'),
+      meta: { title: 'Excel 导入', roles: ['buyer', 'admin'] },
+    },
     { path: '/soon/:name', component: () => import('./views/SoonView.vue'), meta: { title: '即将上线' } },
     {
       path: '/admin/users',
@@ -73,6 +97,7 @@ router.beforeEach(async (to) => {
   if (!me) return loginRedirect(to);
   if (me.mustChangePassword && to.path !== '/password') return { path: '/password' };
   if (to.meta.admin && !hasRole('admin')) return { path: '/' };
+  if (to.meta.roles && !hasRole(...to.meta.roles)) return { path: '/' };
   return true;
 });
 

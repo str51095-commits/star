@@ -3,6 +3,7 @@ import { sql } from 'kysely';
 import { hasRole, requireRole, requireUser } from '../auth/guards.js';
 import { cosConfigured, type Config } from '../config.js';
 import type { DB } from '../db/index.js';
+import { addDays, daysUntil, todayCN } from '../lib/dates.js';
 import { readCertInfo } from './cert.js';
 
 export async function systemRoutes(app: FastifyInstance, opts: { db: DB; config: Config }) {
@@ -39,6 +40,29 @@ export async function systemRoutes(app: FastifyInstance, opts: { db: DB; config:
         .execute();
       for (const a of alerts) {
         items.push({ key: `alert_${a.id}`, title: a.title, detail: a.detail, link: '/admin/system', level: 'warn' });
+      }
+    }
+    // 供应商资质到期前 30 天提醒（已经暂停、拉黑的供应商不提醒）
+    if (hasRole(auth, 'buyer', 'admin')) {
+      const quals = await db
+        .selectFrom('supplier_qualifications as q')
+        .innerJoin('suppliers as s', 's.id', 'q.supplier_id')
+        .select(['q.id', 'q.name', 'q.expires_on', 's.id as supplier_id', 's.name as supplier'])
+        .where('q.voided_at', 'is', null)
+        .where('q.expires_on', '<=', addDays(todayCN(), 30))
+        .where('s.status', 'in', ['new', 'normal'])
+        .orderBy('q.expires_on')
+        .limit(20)
+        .execute();
+      for (const q of quals) {
+        const left = daysUntil(q.expires_on!);
+        items.push({
+          key: `qual_${q.id}`,
+          title: `资质${left < 0 ? '已过期' : left === 0 ? '今天到期' : `还有 ${left} 天到期`}：${q.name}`,
+          detail: `${q.supplier}，到期日 ${q.expires_on}`,
+          link: `/suppliers/${q.supplier_id}`,
+          level: 'warn',
+        });
       }
     }
     return { items };

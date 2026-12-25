@@ -4,6 +4,7 @@ import { buildApp } from '../src/app.js';
 import { loadConfig, type Config } from '../src/config.js';
 import { createDb, MYSQL_TLS, type DB } from '../src/db/index.js';
 import { migrate } from '../src/db/migrate.js';
+import type { FileStorage } from '../src/files/storage.js';
 import { hashPassword } from '../src/lib/password.js';
 import type { Role } from '../src/db/schema.js';
 
@@ -39,7 +40,7 @@ export async function resetDatabase(): Promise<void> {
   });
 }
 
-export async function setup(overrides: Partial<Config> = {}): Promise<Ctx> {
+export async function setup(overrides: Partial<Config> = {}, storage: FileStorage | null = null): Promise<Ctx> {
   await resetDatabase();
   const base = loadConfig({} as NodeJS.ProcessEnv);
   const config: Config = {
@@ -51,7 +52,7 @@ export async function setup(overrides: Partial<Config> = {}): Promise<Ctx> {
     ...overrides,
   };
   const db = createDb(config.db);
-  const app = await buildApp({ config, db });
+  const app = await buildApp({ config, db, storage });
   return {
     app,
     db,
@@ -113,6 +114,11 @@ export class Client {
     });
     this.store(res);
     return res;
+  }
+
+  /** 直接传一个文件 */
+  upload(url: string, file: Buffer) {
+    return this.send('POST', url, file, { 'content-type': 'application/octet-stream' });
   }
 
   post(url: string, body: unknown = {}, headers: Record<string, string> = {}) {

@@ -11,7 +11,12 @@ import { authRoutes } from './auth/routes.js';
 import { loadAuth, SESSION_COOKIE } from './auth/session.js';
 import type { Config } from './config.js';
 import type { DB } from './db/index.js';
+import { attachmentRoutes } from './files/attachments.js';
+import { cosStorage, type FileStorage } from './files/storage.js';
+import { importRoutes } from './imports/routes.js';
 import { AppError } from './lib/errors.js';
+import { materialRoutes } from './materials/routes.js';
+import { supplierRoutes } from './suppliers/routes.js';
 import { systemRoutes } from './system/routes.js';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -20,9 +25,11 @@ export interface BuildOptions {
   config: Config;
   db: DB;
   logger?: boolean;
+  /** 附件存放处；不传就按配置用腾讯云 COS，测试时用内存代替 */
+  storage?: FileStorage | null;
 }
 
-export async function buildApp({ config, db, logger = false }: BuildOptions): Promise<FastifyInstance> {
+export async function buildApp({ config, db, logger = false, storage = cosStorage(config.cos) }: BuildOptions): Promise<FastifyInstance> {
   const app = Fastify({
     logger: logger ? { level: 'info' } : false,
     trustProxy: config.trustProxy,
@@ -69,11 +76,14 @@ export async function buildApp({ config, db, logger = false }: BuildOptions): Pr
 
   app.setErrorHandler((err, req, reply) => {
     if (err instanceof AppError) {
-      return reply.status(err.status).send({ error: err.message });
+      return reply.status(err.status).send({ error: err.message, ...err.data });
     }
     const e = err as { statusCode?: number; error?: string; code?: string };
     if (e.statusCode === 429) {
       return reply.status(429).send({ error: '操作太频繁，请过一会儿再试' });
+    }
+    if (e.statusCode === 413) {
+      return reply.status(413).send({ error: '文件太大，最多 20MB' });
     }
     if (e.statusCode && e.statusCode >= 400 && e.statusCode < 500) {
       return reply.status(e.statusCode).send({ error: '提交的内容格式不对，请刷新页面后重试' });
@@ -86,6 +96,10 @@ export async function buildApp({ config, db, logger = false }: BuildOptions): Pr
   await app.register(adminUserRoutes, { prefix: '/api/admin/users', db });
   await app.register(adminInviteRoutes, { prefix: '/api/admin/invites', db });
   await app.register(adminAlertRoutes, { prefix: '/api/admin/alerts', db });
+  await app.register(materialRoutes, { prefix: '/api/materials', db });
+  await app.register(supplierRoutes, { prefix: '/api/suppliers', db, storage });
+  await app.register(attachmentRoutes, { prefix: '/api/attachments', db, storage });
+  await app.register(importRoutes, { prefix: '/api/imports', db });
   await app.register(systemRoutes, { prefix: '/api', db, config });
 
   const indexFile = config.staticDir ? path.join(config.staticDir, 'index.html') : '';

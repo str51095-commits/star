@@ -87,3 +87,121 @@ export interface SystemStatus {
   };
   cert: { exists: boolean; validTo?: string; daysLeft?: number; subject?: string };
 }
+
+export interface MaterialRow {
+  id: number;
+  name: string;
+  spec: string;
+  category: string;
+  priceUnit: string;
+  stockUnit: string;
+  lastPrice: string | null;
+}
+
+export interface PricePoint {
+  key: string;
+  date: string;
+  supplierId: number;
+  supplier: string;
+  project: string | null;
+  unitPrice: string;
+  quantity: string | null;
+}
+
+export interface MaterialDetail {
+  mergedInto?: number;
+  material: {
+    id: number;
+    name: string;
+    spec: string;
+    category: string;
+    priceUnit: string;
+    stockUnit: string;
+    unitsPerStock: string;
+    lowStock: string | null;
+    aliases: string[];
+    priceUnitLocked: boolean;
+  };
+  suppliers: Array<{ id: number; name: string }>;
+  stats: null | { count: number; last: PricePoint; min: string; avg: string };
+  prices: PricePoint[];
+  can: { edit: boolean; merge: boolean };
+}
+
+export type SupplierStatus = 'new' | 'normal' | 'paused' | 'blacklisted';
+
+export interface SupplierRow {
+  id: number;
+  name: string;
+  status: SupplierStatus;
+  statusLabel: string;
+  contact: string | null;
+  phone: string | null;
+  mainProducts: string | null;
+}
+
+export interface Qualification {
+  id: number;
+  type: 'license' | 'cert';
+  name: string;
+  expiresOn: string | null;
+  daysLeft: number | null;
+  files: Array<{ id: number; name: string; mime: string; size: number }>;
+}
+
+export interface SupplierDetail {
+  supplier: {
+    id: number;
+    name: string;
+    creditCode: string | null;
+    contact: string | null;
+    phone: string | null;
+    address: string | null;
+    mainProducts: string | null;
+    invoiceInfo: string | null;
+    status: SupplierStatus;
+    statusLabel: string;
+    statusReason: string | null;
+    statusBy: string | null;
+    statusAt: string | null;
+  };
+  qualifications: Qualification[];
+  prices: null | Array<{
+    key: string;
+    date: string;
+    materialId: number;
+    material: string;
+    priceUnit: string;
+    unitPrice: string;
+    quantity: string | null;
+    project: string | null;
+  }>;
+  filesEnabled: boolean;
+  can: { edit: boolean; setStatus: boolean };
+}
+
+export interface ImportSheetResult {
+  type: 'suppliers' | 'materials' | 'prices';
+  sheetName: string;
+  total: number;
+  success: number;
+  skipped: number;
+  errors: Array<{ row: number; message: string }>;
+}
+export interface ImportResult {
+  committed: boolean;
+  sheets: ImportSheetResult[];
+  autoSuppliers: string[];
+  autoMaterials: string[];
+}
+export interface ImportBatch {
+  id: number;
+  typeLabel: string;
+  fileName: string;
+  total: number;
+  success: number;
+  skipped: number;
+  failed: number;
+  by: string;
+  createdAt: string;
+}
