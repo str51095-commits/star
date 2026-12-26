@@ -63,6 +63,8 @@ fi
 step "5/5 重启服务"
 dc up -d --remove-orphans
 if wait_app; then
+  # 上一版的安装文件用不着了，删掉省硬盘。只删本系统的，服务器上别的程序不动
+  docker image prune -f --filter label=com.docker.compose.project=procurement >/dev/null 2>&1 || true
   green "✓ 更新完成"
   dc ps
 else

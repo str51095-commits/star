@@ -207,7 +207,21 @@ function sameContent(a: OrderContent, b: OrderContent): boolean {
     Array.isArray(v) ? v.map(flat) : v && typeof v === 'object' ? Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, x]) => [k, flat(x)]) : typeof v === 'string' ? v.trim() : v;
   return JSON.stringify(flat(a)) === JSON.stringify(flat(b));
 }
-function useLocal(d: LocalDraft, currentRev = d.rev) {
+/** 存在手机上以后，那个项目可能结束了或者没有了：不能还显示着，提交时却说没选 */
+async function projectGone(d: LocalDraft): Promise<boolean> {
+  if (!d.project) return false;
+  try {
+    return !(await api.get<{ items: Project[] }>('/projects')).items.some((p) => p.id === d.project!.id);
+  } catch {
+    // 没网时先照原样填，提交时后端还会再查
+    return false;
+  }
+}
+async function useLocal(d: LocalDraft, currentRev = d.rev) {
+  if (await projectGone(d)) {
+    showToast({ message: `项目"${d.project!.name}"已经结束或者不在了，请重新选择`, duration: 4000 });
+    d = { ...d, project: null, content: { ...d.content, projectId: null } };
+  }
   clientKey = d.clientKey;
   rev = currentRev;
   fill(d);
@@ -253,7 +267,7 @@ async function openNew() {
   }
   if (local && resume) {
     showToast('接着上次没填完的填');
-    useLocal(local);
+    await useLocal(local);
     return;
   }
   const p = form.value?.prefs;
@@ -293,7 +307,7 @@ async function openSaved(id: number) {
     if (local && err instanceof ApiError && err.status === 0) {
       showToast('现在没网，先接着填手机上存的');
       status.value = 'draft';
-      useLocal(local);
+      await useLocal(local);
       return;
     }
     throw err;
@@ -325,7 +339,7 @@ async function openSaved(id: number) {
     }
   }
   if (local && keep) {
-    useLocal(local, d.order.rev);
+    await useLocal(local, d.order.rev);
     return;
   }
   clearLocal(userId, id);
