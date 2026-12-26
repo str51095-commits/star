@@ -433,6 +433,8 @@ export interface ContractItem {
   amount: string;
   /** 数量 × 单价 和合同金额是否一致 */
   matches: boolean | null;
+  /** 合同另外写的件数：组件按瓦计价时，quantity 是总瓦数，这里是多少块 */
+  pieces: { quantity: string; unit: string } | null;
   match: Pick<MaterialRow, 'id' | 'name' | 'spec' | 'priceUnit' | 'stockUnit' | 'unitsPerStock'> | null;
 }
 export interface ContractResult {

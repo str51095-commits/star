@@ -48,6 +48,7 @@ export class Ocr {
   }
 
   async read(img: Canvas): Promise<Word[]> {
+    fadeStamps(img);
     const words: Word[] = [];
     for (const b of await this.detect(img)) {
       const { text, score } = await this.recognize(img, b);
@@ -106,6 +107,24 @@ export class Ocr {
       prev = best;
     }
     return { text, score: n ? sum / n : 0 };
+  }
+}
+
+/** 红色的公章常压在字上。只留红色那一层：红章变得和白纸差不多，黑字还是黑的 */
+function fadeStamps(img: Canvas): void {
+  const g = img.getContext('2d');
+  // 一段一段地处理，少占内存
+  for (let y = 0; y < img.height; y += 200) {
+    const part = g.getImageData(0, y, img.width, Math.min(200, img.height - y));
+    const d = part.data;
+    let hit = false;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i]!;
+      if (r < 90 || r - Math.max(d[i + 1]!, d[i + 2]!) < 25) continue;
+      d[i + 1] = d[i + 2] = r;
+      hit = true;
+    }
+    if (hit) g.putImageData(part, 0, y);
   }
 }
 

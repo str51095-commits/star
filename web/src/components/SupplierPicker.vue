@@ -15,6 +15,8 @@ const emit = defineEmits<{ pick: [s: Picked] }>();
 
 const q = ref('');
 const creating = ref(false);
+/** 每次打开都换一张新表单，不留上一次填的内容 */
+const opened = ref(0);
 const list = usePagedList<SupplierRow>(() => `/suppliers?${new URLSearchParams({ q: q.value })}`);
 watch(
   q,
@@ -22,6 +24,7 @@ watch(
 );
 watch(show, (v) => {
   if (!v) return;
+  opened.value++;
   creating.value = props.preset?.create ?? false;
   const first = props.preset?.name ?? '';
   if (q.value !== first) q.value = first;
@@ -48,7 +51,7 @@ async function created(id: number) {
 
 <template>
   <van-popup v-model:show="show" position="bottom" round closeable class="picker">
-    <SupplierEditView v-if="creating" embedded :initial-name="q" :initial-contact="preset?.contact" :initial-phone="preset?.phone" @created="created" @close="creating = false" />
+    <SupplierEditView v-if="creating" :key="opened" embedded :initial-name="q" :initial-contact="preset?.contact" :initial-phone="preset?.phone" @created="created" @close="creating = false" />
     <template v-else>
       <div class="sheet-title">选择供应商</div>
       <van-search v-model="q" placeholder="搜公司名称、主营物资或拼音首字母" shape="round" />

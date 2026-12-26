@@ -150,7 +150,7 @@ async function readPdf(file: Buffer): Promise<ReadResult> {
       const h = it.height || Math.hypot(it.transform[2], it.transform[3]) || 10;
       pieces.push({ text: it.str, cx: x + it.width / 2, cy: y - h * 0.35, w: it.width, h });
     }
-    texts.push({ width: view.width, pieces: joinRuns(pieces) });
+    texts.push({ width: view.width, straight: true, pieces: joinRuns(pieces) });
   }
   // 大部分页都有文字，而且能看懂，就不用认字了
   const chars = texts.map((p) => p.pieces.reduce((a, x) => a + x.text.length, 0));
@@ -229,7 +229,7 @@ async function docxPages(file: Buffer): Promise<Page[]> {
   };
 
   interface Table {
-    rows: Array<Array<{ span: number; lines: string[] }>>;
+    rows: Array<Array<{ span: number; lines: string[]; below?: boolean }>>;
   }
   const tables: Table[] = [];
   let para = '';
@@ -269,11 +269,22 @@ async function docxPages(file: Buffer): Promise<Page[]> {
       }
     } else if (tag === 'w:tr' && !close) table?.rows.push([]);
     else if (tag === 'w:tc' && !close) table?.rows.at(-1)?.push({ span: 1, lines: [] });
+    else if (tag === 'w:vMerge' && cell) cell.below = !/w:val="restart"/.test(attrs ?? '');
     else if (tag === 'w:gridSpan' && cell) cell.span = Number(/w:val="(\d+)"/.exec(attrs ?? '')?.[1]) || 1;
   }
   function layTable(t: Table) {
     const cols = Math.max(1, ...t.rows.map((r) => r.reduce((a, c) => a + c.span, 0)));
     const unit = width / cols;
+    // 竖着合并的格子，下面几行其实也是这个内容
+    const above = new Map<number, string[]>();
+    for (const r of t.rows) {
+      let at = 0;
+      for (const c of r) {
+        if (c.below) c.lines = above.get(at) ?? [];
+        above.set(at, c.lines);
+        at += c.span;
+      }
+    }
     for (const r of t.rows) {
       let x = 0;
       let tall = 1;
@@ -289,7 +300,7 @@ async function docxPages(file: Buffer): Promise<Page[]> {
       y += tall - 1;
     }
   }
-  return [{ width, pieces }];
+  return [{ width, straight: true, pieces }];
 }
 const decode = (s: string) =>
   s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(amp|lt|gt|quot|apos));/gi, (_, hex, dec, name) =>

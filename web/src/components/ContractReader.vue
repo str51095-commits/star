@@ -14,7 +14,7 @@ import { showConfirmDialog, showToast } from 'vant';
 import MaterialPicker from './MaterialPicker.vue';
 import SupplierPicker from './SupplierPicker.vue';
 import { api, ApiError, errorMessage } from '../api';
-import { comma, fenText, lineFen, toScaled } from '../money';
+import { comma, fenText, fromScaled, lineFen, toScaled } from '../money';
 import type { ContractItem, ContractResult, MaterialDetail, OrderForm } from '../types';
 
 /** 上传合同自动填单：选文件 → 服务器读内容 → 人核对 → 填进采购单。合同不保存。 */
@@ -71,18 +71,27 @@ function chooseSupplier(create: boolean) {
 
 // ---------- 物资 ----------
 const materialOpen = ref(false);
-const materialPreset = ref({ create: false, name: '', spec: '', unit: '' });
+const materialPreset = ref<{ create: boolean; name: string; spec: string; unit: string; stock: { unit: string; per: string } | null }>({ create: false, name: '', spec: '', unit: '', stock: null });
 let current = 0;
 function chooseMaterial(n: number, create: boolean) {
   const i = rows.value[n]!;
   current = n;
-  materialPreset.value = { create, name: i.name, spec: i.spec, unit: i.unit };
+  materialPreset.value = { create, name: i.name, spec: i.spec, unit: i.unit, stock: stockOf(i) };
   materialOpen.value = true;
+}
+/** 合同按总瓦数计价、另写了块数的：1 块 = 总瓦数 ÷ 块数。除不尽的由人填 */
+function stockOf(i: Row): { unit: string; per: string } | null {
+  if (!i.pieces?.unit || i.pieces.unit === i.unit) return null;
+  const all = toScaled(i.quantity, 6);
+  const n = toScaled(i.pieces.quantity, 6);
+  if (!all || !n) return null;
+  const per = (all * 1000n) / n;
+  return { unit: i.pieces.unit, per: per * n === all * 1000n ? fromScaled(per, 3) : '' };
 }
 const used = computed(() => rows.value.filter((i) => !i.off && i.material).map((i) => i.material!.id));
 
 /** 一键新增：有名称和单位的才行。组件要填"1 块等于多少 W"，单独新增 */
-const easy = (i: Row) => !i.off && !i.material && i.unit !== '' && !/组件/.test(i.name);
+const easy = (i: Row) => !i.off && !i.material && i.name !== '' && i.unit !== '' && !i.pieces && !/组件/.test(i.name);
 const newOnes = computed(() => rows.value.filter(easy));
 const adding = ref(false);
 async function addAll() {
@@ -126,7 +135,7 @@ function numbers(i: Row) {
   const known = !!m && i.unit !== '';
   return {
     unitPrice: known && i.unit !== m.priceUnit ? '' : i.unitPrice,
-    quantity: known && i.unit !== m.stockUnit ? '' : i.quantity,
+    quantity: known && i.unit !== m.stockUnit ? (i.pieces && i.pieces.unit === m.stockUnit ? i.pieces.quantity : '') : i.quantity,
   };
 }
 const state = computed(() =>
@@ -134,8 +143,13 @@ const state = computed(() =>
     if (i.off) return { problem: '', note: '' };
     const same = i.material ? rows.value.findIndex((x) => !x.off && x.material?.id === i.material!.id) : -1;
     const v = numbers(i);
+    const per = stockOf(i)?.per;
     const note =
-      i.material && (v.unitPrice !== i.unitPrice || v.quantity !== i.quantity)
+      i.material && v.quantity !== '' && v.quantity === i.pieces?.quantity && v.unitPrice !== ''
+        ? per && toScaled(per, 6) !== toScaled(i.material.unitsPerStock, 6)
+          ? `合同是 1 ${i.material.stockUnit} = ${per} ${i.unit}，物资库里是 ${i.material.unitsPerStock} ${i.unit}，请确认是不是同一种`
+          : ''
+        : i.material && (v.unitPrice !== i.unitPrice || v.quantity !== i.quantity)
         ? `合同按"${i.unit}"算，物资库里单价按"${i.material.priceUnit}"、数量按"${i.material.stockUnit}"算，${v.unitPrice !== i.unitPrice ? '单价' : ''}${v.unitPrice !== i.unitPrice && v.quantity !== i.quantity ? '和' : ''}${v.quantity !== i.quantity ? '数量' : ''}要自己填`
         : '';
     return { problem: !i.material ? '还没选物资' : same >= 0 && same < n ? `和第 ${same + 1} 项是同一种物资，请去掉一项` : '', note };
@@ -216,7 +230,7 @@ const frequent = reactive({ suppliers: computed(() => props.form?.suppliers ?? [
         <div v-for="(i, n) in rows" :key="n" class="card" :class="{ off: i.off }">
           <div class="head">
             <div>
-              <b class="big">{{ n + 1 }}. {{ i.name }}</b>
+              <b class="big">{{ n + 1 }}. {{ i.name || '名称没读出来' }}</b>
               <div class="muted">{{ i.spec || '规格没读出来或没写' }}</div>
             </div>
             <button type="button" class="nav-link plain" @click="i.off = !i.off">{{ i.off ? '恢复' : '不要' }}</button>
@@ -227,6 +241,7 @@ const frequent = reactive({ suppliers: computed(() => props.form?.suppliers ?? [
               <span :class="{ bad: !i.unitPrice }">{{ i.unitPrice ? `${comma(i.unitPrice)} 元` : '单价没读出来' }}</span>
               <template v-if="i.amount"> = {{ comma(i.amount) }}</template>
             </div>
+            <div v-if="i.pieces" class="muted">合同另写：{{ comma(i.pieces.quantity) }} {{ i.pieces.unit }}</div>
             <div v-if="i.matches === false" class="bad">数量 × 单价和合同上的金额对不上，请看清楚是哪个数字错了</div>
             <div v-if="i.material && !state[n]!.problem" class="good">✓ 用物资库里的：{{ i.material.name }} {{ i.material.spec }}</div>
             <div v-else class="todo">{{ i.material ? state[n]!.problem : '物资库里没有一模一样的' }}</div>
@@ -243,7 +258,7 @@ const frequent = reactive({ suppliers: computed(() => props.form?.suppliers ?? [
           <div>合同合计：<b>{{ r.total ? comma(r.total) : '没读出来' }}</b></div>
           <div>按上面算出来：<b>{{ sum === null ? '缺数字，算不出来' : fenText(sum) }}</b></div>
           <div v-if="totalOk" class="good">✓ 对得上</div>
-          <div v-else-if="totalOk === false" class="bad">对不上：可能读错了数字，或者漏了物资、运费。请仔细核对</div>
+          <div v-else-if="totalOk === false" class="bad">对不上：可能读错了数字，或者漏了物资、运费，也可能合同有优惠。请仔细核对</div>
           <div v-if="r.freight">运费：{{ comma(r.freight) }} 元</div>
           <div v-if="r.freightNote" class="todo">合同写着：{{ r.freightNote }}{{ r.freight ? '' : '。要付运费的，请在单子里填上' }}</div>
           <div v-if="r.expectedOn">预计到货日：{{ r.expectedOn }}</div>

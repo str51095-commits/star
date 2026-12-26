@@ -10,7 +10,7 @@ const file = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import
 
 /** 一行一行写，用 | 隔开几列；列的位置固定 */
 function page(...lines: string[]): Page {
-  const xs = [60, 200, 340, 440, 540, 660, 780];
+  const xs = [60, 200, 340, 440, 540, 660, 780, 900, 1020];
   return {
     width: 900,
     pieces: lines.flatMap((l, n) =>
@@ -49,7 +49,7 @@ describe('找供应商和物资', () => {
   it('普通的一份：都读出来，数字对得上', () => {
     const r = parseContract([page(...PARTIES, HEAD, '美格网|2*3|片|100|58|5800', '合计金额：|大写人民币：伍仟捌佰元整||||5800', '四，双方责任：运费由甲方负担。')]);
     expect(r).toMatchObject({ supplier: { name: '某某测试五金店' }, total: '5800', totalMatches: true, freight: '', freightNote: '双方责任：运费由甲方负担', expectedOn: null });
-    expect(r.items).toEqual([{ name: '美格网', spec: '2*3', unit: '片', quantity: '100', unitPrice: '58', amount: '5800', matches: true }]);
+    expect(r.items).toEqual([{ name: '美格网', spec: '2*3', unit: '片', quantity: '100', unitPrice: '58', amount: '5800', matches: true, pieces: null }]);
   });
   it('金额对不上、合计对不上、大小写不一样，都标出来', () => {
     const wrong = parseContract([page(...PARTIES, HEAD, '电缆|3×95|m|100|58|6800', '合计|||||6800')]);
@@ -60,7 +60,7 @@ describe('找供应商和物资', () => {
   });
   it('没写的留空，不猜', () => {
     const r = parseContract([page(...PARTIES, HEAD, '电缆|||100||', '注：价格另议')]);
-    expect(r.items).toEqual([{ name: '电缆', spec: '', unit: '', quantity: '100', unitPrice: '', amount: '', matches: null }]);
+    expect(r.items).toEqual([{ name: '电缆', spec: '', unit: '', quantity: '100', unitPrice: '', amount: '', matches: null, pieces: null }]);
     expect(r).toMatchObject({ total: '', totalMatches: null });
     expect(parseContract([page('今天天气很好', '没有合同')])).toMatchObject({ supplier: { name: '', contact: '', phone: '' }, items: [], total: '' });
   });
@@ -85,8 +85,55 @@ describe('找供应商和物资', () => {
   });
 });
 
+describe('复杂的表格', () => {
+  const short = (r: ReturnType<typeof parseContract>) => r.items.map((i) => [i.name, i.spec, i.unit, i.quantity, i.unitPrice, i.amount, i.matches].join(' '));
+  it('含税、不含税各一列：用含税的', () => {
+    const r = parseContract([page(...PARTIES, '名称|规格型号|单位|数量|不含税单价|不含税金额|税额|含税单价|含税金额', '开关柜|KYN28|台|2|40000|80000|10400|45200|90400', '合计|||||80000|10400||90400')]);
+    expect(short(r)).toEqual(['开关柜 KYN28 台 2 45200 90400 true']);
+    expect(r).toMatchObject({ total: '90400', totalMatches: true });
+  });
+  it('组件写了块数和总瓦数：按瓦计价，块数另外给出', () => {
+    const r = parseContract([page(...PARTIES, '产品名称|规格型号|数量（块）|总功率（W）|单价（元/W）|金额', '光伏组件|JN-580N|1000|580000|0.72|417600', '合计|||||417600')]);
+    expect(r.items[0]).toMatchObject({ quantity: '580000', unit: 'W', unitPrice: '0.72', matches: true, pieces: { quantity: '1000', unit: '块' } });
+  });
+  it('组件只写块数、单价每瓦：规格里的瓦数乘上去和金额一样才换算', () => {
+    const one = (amount: string) => parseContract([page(...PARTIES, '产品名称|规格型号|单位|数量|单价（元/W）|金额', `双玻组件|HX-610W|块|720|0.695|${amount}`)]).items[0];
+    expect(one('305244')).toMatchObject({ quantity: '439200', unit: 'W', matches: true, pieces: { quantity: '720', unit: '块' } });
+    expect(one('300000')).toMatchObject({ quantity: '720', matches: false, pieces: null });
+  });
+  it('分组标题、小计不算物资；优惠后的总价和各项相加不一样，要提醒', () => {
+    const r = parseContract([page(...PARTIES, HEAD, '（一）电缆部分', '电缆|3×95|米|100|58|5800', '小计|||||5800', '（二）桥架部分', '桥架|200×100|米|10|30|300', '小计|||||300', '合计|||||6100', '优惠后总价|||||6000')]);
+    expect(short(r)).toEqual(['电缆 3×95 米 100 58 5800 true', '桥架 200×100 米 10 30 300 true']);
+    expect(r).toMatchObject({ total: '6000', totalMatches: false });
+  });
+  it('一页两张表：都读，总价是两张相加', () => {
+    const r = parseContract([page(...PARTIES, HEAD, '主机|A1|台|1|3200|3200', '合计|||||3200', '1.2 辅材', '材料名称|规格型号|单位|数量|单价|金额|备注', '网线|六类|箱|4|650|2600', '合计|||||2600', '合同总金额：人民币伍仟捌佰元整（￥5800.00）')]);
+    expect(r.items.map((i) => i.name)).toEqual(['主机', '网线']);
+    expect(r).toMatchObject({ total: '5800', totalMatches: true });
+  });
+  it('名称没读出来的，留空让人填，不借用旁边的', () => {
+    const r = parseContract([page(...PARTIES, HEAD, '电缆|3×95|米|100|58|5800', '|3×50|米|10|30|300', '桥架|200|米|10|20|200')]);
+    expect(r.items.map((i) => i.name)).toEqual(['电缆', '', '桥架']);
+  });
+  it('没有"名称"表头：从数量和单价那一行推断', () => {
+    expect(short(parseContract([page(...PARTIES, '采购物|规格|单位|数量|单价|金额', '安全帽|ABS|顶|50|18|900')]))).toEqual(['安全帽 ABS 顶 50 18 900 true']);
+  });
+});
+
 describe('读文件', () => {
-  const cable = { name: '铝合金电力电缆', unit: '米', quantity: '1200', unitPrice: '86.5', amount: '103800', matches: true };
+  it('斜着拍、盖了红章、28 行很密的照片：名称和数量不错行', async () => {
+    const r = await readContract(file('contract-dense.jpg'));
+    const want = JSON.parse(file('contract-dense.json').toString()) as string[][];
+    expect(r.items.map((i) => [i.name, i.quantity, i.unitPrice, i.amount])).toEqual(want);
+    expect(r.totalMatches).toBe(true);
+  }, 60_000);
+  it('Word：竖着合并的名称、两层表头', async () => {
+    const r = await readContract(file('contract-merged.docx'));
+    expect(r.items.map((i) => [i.name, i.spec, i.quantity, i.amount])).toEqual([['铝合金电缆', '3×185', '100', '8600'], ['铝合金电缆', '3×150', '200', '14000'], ['铝合金电缆', '3×95', '50', '2400'], ['镀锌桥架', '200×100', '80', '4400'], ['桥架盖板', '200', '80', '1200']]);
+    const two = await readContract(file('contract-two-headers.docx'));
+    expect(two.items.map((i) => [i.name, i.unitPrice, i.amount])).toEqual([['电力电缆', '113', '33900'], ['控制电缆', '9.04', '4520']]);
+  });
+  const cable = { name: '铝合金电力电缆', unit: '米', quantity: '1200', unitPrice: '86.5', amount: '103800', matches: true, pieces: null };
   it('电子版 PDF：表头折行、规格折行都能接上', async () => {
     const r = await readContract(file('contract-text.pdf'));
     expect(r).toMatchObject({ source: 'text', supplier: { name: '宁夏测试电缆制造有限公司', contact: '王小明', phone: '0951-6012345' }, total: '116990', totalMatches: true, expectedOn: '2027-03-15' });

@@ -9,11 +9,11 @@ import type { MaterialDetail } from '../../types';
 const route = useRoute();
 const router = useRouter();
 /** embedded：在填单页的弹窗里当场新增，建好后交回给填单页 */
-const props = defineProps<{ embedded?: boolean; initialName?: string; initialSpec?: string; initialUnit?: string }>();
+const props = defineProps<{ embedded?: boolean; initialName?: string; initialSpec?: string; initialUnit?: string; initialStock?: { unit: string; per: string } | null }>();
 const emit = defineEmits<{ created: [id: number]; close: [] }>();
 const id = props.embedded ? 0 : Number(route.params.id) || 0;
-const form = reactive({ name: props.initialName ?? '', spec: props.initialSpec ?? '', category: '', priceUnit: props.initialUnit ?? '', stockUnit: '', unitsPerStock: '', lowStock: '', aliases: '' });
-const sameUnit = ref(true);
+const form = reactive({ name: props.initialName ?? '', spec: props.initialSpec ?? '', category: '', priceUnit: props.initialUnit ?? '', stockUnit: props.initialStock?.unit ?? '', unitsPerStock: props.initialStock?.per ?? '', lowStock: '', aliases: '' });
+const sameUnit = ref(!props.initialStock);
 const locked = ref(false);
 const categories = ref<string[]>([]);
 const loading = ref(!!id);

@@ -9,11 +9,13 @@ import MaterialEditView from '../views/materials/MaterialEditView.vue';
 
 const show = defineModel<boolean>('show', { required: true });
 /** preset：从合同里读出来的内容，打开后直接新增或先搜这个名字 */
-const props = defineProps<{ frequent: MaterialRow[]; used: number[]; preset?: { create: boolean; name: string; spec: string; unit: string } | null }>();
+const props = defineProps<{ frequent: MaterialRow[]; used: number[]; preset?: { create: boolean; name: string; spec: string; unit: string; stock: { unit: string; per: string } | null } | null }>();
 const emit = defineEmits<{ pick: [m: MaterialInfo] }>();
 
 const q = ref('');
 const creating = ref(false);
+/** 每次打开都换一张新表单，不留上一次填的内容 */
+const opened = ref(0);
 const list = usePagedList<MaterialRow>(() => `/materials?${new URLSearchParams({ q: q.value })}`);
 watch(
   q,
@@ -21,6 +23,7 @@ watch(
 );
 watch(show, (v) => {
   if (!v) return;
+  opened.value++;
   creating.value = props.preset?.create ?? false;
   const first = props.preset?.name ?? '';
   if (q.value !== first) q.value = first;
@@ -48,7 +51,7 @@ async function created(id: number) {
 
 <template>
   <van-popup v-model:show="show" position="bottom" round closeable class="picker">
-    <MaterialEditView v-if="creating" embedded :initial-name="q" :initial-spec="preset?.spec" :initial-unit="preset?.unit" @created="created" @close="creating = false" />
+    <MaterialEditView v-if="creating" :key="opened" embedded :initial-name="q" :initial-spec="preset?.spec" :initial-unit="preset?.unit" :initial-stock="preset?.stock" @created="created" @close="creating = false" />
     <template v-else>
       <div class="sheet-title">选择物资</div>
       <van-search v-model="q" placeholder="搜名称、规格、别名或拼音首字母" shape="round" />
