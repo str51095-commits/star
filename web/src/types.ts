@@ -263,9 +263,10 @@ export interface Stats {
 }
 export interface SupplierStats {
   orders: number;
-  amount: string;
-  refund: string;
-  unreceived: string;
+  /** 金额只有总经理和管理员看得到，别人是空的 */
+  amount: string | null;
+  refund: string | null;
+  unreceived: string | null;
   /** 百分比；还算不出来时是空的 */
   onTime: { rate: string | null; orders: number };
   quality: string | null;

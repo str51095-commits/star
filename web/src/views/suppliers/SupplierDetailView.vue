@@ -169,9 +169,9 @@ async function upload(q: Qualification, e: Event) {
         <div v-else class="card">
           <div class="nums">
             <div><span>合作次数</span><b>{{ st.orders }} 次</b></div>
-            <div><span>累计金额（元）</span><b>{{ comma(st.amount) }}</b></div>
-            <div><span>已付款未到货（元）</span><b>{{ comma(st.unreceived) }}</b></div>
-            <div v-if="st.refund !== '0.00'"><span>退款（元）</span><b>{{ comma(st.refund) }}</b></div>
+            <div v-if="st.amount !== null"><span>累计金额（元）</span><b>{{ comma(st.amount) }}</b></div>
+            <div v-if="st.unreceived !== null"><span>已付款未到货（元）</span><b>{{ comma(st.unreceived) }}</b></div>
+            <div v-if="st.refund !== null && st.refund !== '0.00'"><span>退款（元）</span><b>{{ comma(st.refund) }}</b></div>
             <div><span>准时到货率</span><b>{{ st.onTime.rate === null ? '—' : `${st.onTime.rate}%` }}</b></div>
             <div><span>验收合格率</span><b>{{ st.quality === null ? '—' : `${st.quality}%` }}</b></div>
             <div><span>平均评分</span><b>{{ st.rating.average === null ? '—' : `${st.rating.average} 星` }}</b><i v-if="st.rating.count">{{ st.rating.count }} 次评分</i></div>
