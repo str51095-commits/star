@@ -444,6 +444,55 @@ export interface BankAccount {
   account: string | null;
   full: boolean;
 }
+export type ExpenseType = 'advance' | 'reimburse' | 'entertain';
+export type ExpenseStatus = 'pending' | 'rejected' | 'to_pay' | 'to_settle' | 'settling' | 'to_balance' | 'done' | 'voided';
+export interface ExpenseRow {
+  id: number;
+  docNo: string;
+  type: ExpenseType;
+  typeLabel: string;
+  status: ExpenseStatus;
+  statusLabel: string;
+  reason: string;
+  project: string | null;
+  amount: string;
+  creator: string;
+  submittedAt: string;
+}
+export interface ExpenseDetail {
+  id: number;
+  docNo: string;
+  type: ExpenseType;
+  typeLabel: string;
+  status: ExpenseStatus;
+  statusLabel: string;
+  version: number;
+  project: { id: number; name: string } | null;
+  reason: string;
+  occurredOn: string | null;
+  amount: string;
+  actualAmount: string | null;
+  settleNote: string | null;
+  balance: { kind: 'refund' | 'topup'; amount: string } | null;
+  due: string | null;
+  creator: string;
+  submittedAt: string;
+  approver: string | null;
+  approvedAt: string | null;
+  settleApprover: string | null;
+  settleApprovedAt: string | null;
+  rejectReason: string | null;
+  voidReason: string | null;
+  voidedBy: string | null;
+  voidedAt: string | null;
+  payments: Array<{ id: number; kind: 'pay' | 'topup' | 'refund'; kindLabel: string; amount: string; paidOn: string; by: string; voided: boolean; voidReason: string | null }>;
+  files: OrderFile[];
+  receipts: OrderFile[];
+  filesEnabled: boolean;
+  today: string;
+  logs: Array<{ id: number; label: string; by: string | null; at: string; reason: string | null }>;
+  can: Record<'edit' | 'settle' | 'files' | 'approve' | 'pay' | 'voidPayment' | 'receipts' | 'void', boolean>;
+}
 export interface PaymentForm {
   id: number;
   orderNo: string;
@@ -455,6 +504,7 @@ export interface PaymentForm {
   today: string;
   last: { holder: string; bank: string; account: string; tail: string; paidOn: string } | null;
   filesEnabled: boolean;
+  noContract: boolean;
 }
 export interface UnreceivedRow {
   id: number;

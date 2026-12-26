@@ -24,6 +24,7 @@ import { SecretBox } from './lib/secretbox.js';
 import { paymentRoutes } from './payments/routes.js';
 import { receivingRoutes } from './receiving/routes.js';
 import { projectRoutes } from './projects/routes.js';
+import { expenseRoutes } from './expenses/routes.js';
 import { statsRoutes } from './stats/routes.js';
 import { stockRoutes } from './stock/routes.js';
 import { supplierRoutes } from './suppliers/routes.js';
@@ -118,6 +119,7 @@ export async function buildApp({ config, db, logger = false, storage = cosStorag
   await app.register(paymentRoutes, { prefix: '/api/orders', db, storage, box });
   await app.register(receivingRoutes, { prefix: '/api/orders', db, storage });
   await app.register(stockRoutes, { prefix: '/api/stock', db });
+  await app.register(expenseRoutes, { prefix: '/api/expenses', db, storage });
   await app.register(statsRoutes, { prefix: '/api/stats', db });
   await app.register(attachmentRoutes, { prefix: '/api/attachments', db, storage });
   await app.register(contractRoutes, { prefix: '/api/contracts', db, read: readContract });

@@ -369,8 +369,8 @@ export function change(price: string, last: string): { diff: string; pct: string
   return { diff: sign + fromScaled(abs, 6, 2), pct: sign + fromScaled(pct, 1, 1), over: p * 10n > l * 11n };
 }
 
-/** 生成单号：字母 + 日期 + 当天序号（D4）。采购单 CG，入库单 RK，出库单 CK，物资合并 HB，领用单 LY，退库单 TK，盘点单 PD，盘点调整单 TZ */
-export async function nextDocNo(trx: Transaction<Database>, prefix: 'CG' | 'RK' | 'CK' | 'HB' | 'LY' | 'TK' | 'PD' | 'TZ'): Promise<string> {
+/** 生成单号：字母 + 日期 + 当天序号（D4）。采购单 CG，入库单 RK，出库单 CK，物资合并 HB，领用单 LY，退库单 TK，盘点单 PD，盘点调整单 TZ，费用单 FY */
+export async function nextDocNo(trx: Transaction<Database>, prefix: 'CG' | 'RK' | 'CK' | 'HB' | 'LY' | 'TK' | 'PD' | 'TZ' | 'FY'): Promise<string> {
   const day = todayCN().replaceAll('-', '');
   await sql`insert into doc_sequences (prefix, day, last_no) values (${prefix}, ${day}, 1) on duplicate key update last_no = last_no + 1`.execute(trx);
   // 要读最新的：同一个事务里前面读过别的表，普通的读可能看不到别人刚用掉的号

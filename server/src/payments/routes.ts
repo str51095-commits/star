@@ -68,6 +68,7 @@ export async function paymentRoutes(app: FastifyInstance, opts: { db: DB; storag
       .executeTakeFirst();
     if (!o) throw notFound('找不到这张单');
     if (o.status !== 'to_pay') throw stale(o);
+    const contract = await db.selectFrom('attachments').select('id').where('owner_type', '=', 'order_contract').where('owner_id', '=', o.id).where('voided_at', 'is', null).limit(1).executeTakeFirst();
     return {
       id: o.id,
       orderNo: o.order_no,
@@ -79,6 +80,8 @@ export async function paymentRoutes(app: FastifyInstance, opts: { db: DB; storag
       today: todayCN(),
       last: await lastOf(db, o.supplier_id!),
       filesEnabled: storage !== null,
+      /** 只提醒，不拦着付款 */
+      noContract: storage !== null && !contract,
     };
   });
 

@@ -77,7 +77,7 @@ async function submit() {
   if (saving.value) return;
   saving.value = true;
   try {
-    if (!(await ask({ title: `已经付了 ${comma(f.value!.amount)} 元？`, message: '系统只做登记，不会转账。请在银行付完款以后再登记。', confirmButtonText: '已付款，登记' }))) return;
+    if (!(await ask({ title: `已经付了 ${comma(f.value!.amount)} 元？`, message: `${f.value!.noContract ? '这张单没有上传合同，请先核对。\n\n' : ''}系统只做登记，不会转账。请在银行付完款以后再登记。`, confirmButtonText: '已付款，登记' }))) return;
     if (!(await register([]))) return;
     let failed = 0;
     for (const file of receipts.value) {
@@ -112,6 +112,8 @@ async function submit() {
         <div class="sup">{{ f.supplier }}</div>
         <div class="muted">{{ f.summary }}</div>
       </div>
+
+      <van-notice-bar v-if="f.noContract" left-icon="warning-o" wrapable :scrollable="false">这张单没有上传合同，付款前请先问清楚。不影响付款。</van-notice-bar>
 
       <div class="section-title">收款账户</div>
       <van-cell-group inset>

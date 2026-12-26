@@ -6,10 +6,11 @@ import { fmtSize } from '../format';
 import { shrinkPhoto } from '../photo';
 import type { OrderFile } from '../types';
 
-/** 合同、报价单、付款回单。照片先压缩再上传。 */
-const props = withDefaults(defineProps<{ files: OrderFile[]; enabled: boolean; canEdit: boolean; ensureId: () => Promise<number | null>; title?: string; path?: string }>(), {
+/** 合同、报价单、付款回单，费用的票据。照片先压缩再上传。 */
+const props = withDefaults(defineProps<{ files: OrderFile[]; enabled: boolean; canEdit: boolean; ensureId: () => Promise<number | null>; title?: string; path?: string; base?: string }>(), {
   title: '合同 / 报价单',
   path: 'files',
+  base: 'orders',
 });
 const emit = defineEmits<{ change: [files: OrderFile[]] }>();
 const uploading = ref('');
@@ -33,7 +34,7 @@ async function upload(e: Event) {
         continue;
       }
       const name = blob === file ? file.name : file.name.replace(/\.\w+$/, '') + '.jpg';
-      const r = await api.upload<{ id: number }>(`/orders/${id}/${props.path}?name=${encodeURIComponent(name)}`, blob);
+      const r = await api.upload<{ id: number }>(`/${props.base}/${id}/${props.path}?name=${encodeURIComponent(name)}`, blob);
       files = [...files, { id: r.id, name, mime: blob.type, size: blob.size }];
       emit('change', files);
     } catch (err) {
@@ -47,7 +48,7 @@ async function remove(f: OrderFile) {
     await showConfirmDialog({ title: '作废这个附件？', message: `"${f.name}"不再显示，记录会保留。`, confirmButtonText: '作废', confirmButtonColor: '#dc2626' });
     const id = await props.ensureId();
     if (!id) return;
-    await api.post(`/orders/${id}/${props.path}/${f.id}/void`);
+    await api.post(`/${props.base}/${id}/${props.path}/${f.id}/void`);
     emit(
       'change',
       props.files.filter((x) => x.id !== f.id),

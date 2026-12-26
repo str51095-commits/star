@@ -66,6 +66,12 @@ async function target(db: Conn, m: Message, now: Date): Promise<{ to: string | n
       }[m.event];
     if (!live) return { skip: '单据已经处理过了，不用再发' };
   }
+  if (m.expense_id !== null) {
+    const e = await db.selectFrom('expenses').select(['status', 'version']).where('id', '=', m.expense_id).executeTakeFirstOrThrow();
+    // "已批准"的付了款也照发；其他的，单据一有变化就不用发了
+    const live = m.event === 'approved' ? e.status !== 'voided' : e.version === m.expense_version;
+    if (!live) return { skip: '单据已经处理过了，不用再发' };
+  }
   return { to: u.push_mode === 'friend' ? u.pushplus_to_token : null };
 }
 

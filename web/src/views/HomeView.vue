@@ -104,6 +104,11 @@ const bigButtons = [
         </van-cell-group>
       </template>
 
+      <div class="section-title">费用</div>
+      <van-cell-group inset>
+        <van-cell title="预支、垫付、应酬" icon="balance-o" is-link to="/expenses" />
+      </van-cell-group>
+
       <div class="section-title">仓库</div>
       <van-cell-group inset>
         <van-cell title="库存（领用、退库）" icon="bag-o" is-link to="/stock" />

@@ -8,6 +8,7 @@ import { idParam } from '../lib/params.js';
 import { cleanText, errMessage } from '../lib/text.js';
 import { canView } from '../orders/service.js';
 import { canSeeAccount, RECEIPT_FILE } from '../payments/service.js';
+import { canViewExpense, EXPENSE_FILE, EXPENSE_RECEIPT } from '../expenses/service.js';
 import { canSeeInvoice, INVOICE_FILE, PHOTO_FILE, REFUND_FILE } from '../receiving/service.js';
 import type { FileStorage } from './storage.js';
 
@@ -76,6 +77,10 @@ export async function attachmentRoutes(app: FastifyInstance, opts: { db: DB; sto
     if (VIEWABLE_BY_ALL.has(a.owner_type)) return true;
     // 付款回单、退款凭证上有完整账号
     if (a.owner_type === RECEIPT_FILE || a.owner_type === REFUND_FILE) return canSeeAccount(auth);
+    if (a.owner_type === EXPENSE_FILE || a.owner_type === EXPENSE_RECEIPT) {
+      const e = await db.selectFrom('expenses').select('created_by').where('id', '=', a.owner_id).executeTakeFirst();
+      return !!e && canViewExpense(auth, e);
+    }
     let orderId = a.owner_id;
     if (a.owner_type === PHOTO_FILE) orderId = (await db.selectFrom('deliveries').select('order_id').where('id', '=', a.owner_id).executeTakeFirstOrThrow()).order_id;
     else if (a.owner_type !== 'order_contract' && a.owner_type !== INVOICE_FILE) return false;

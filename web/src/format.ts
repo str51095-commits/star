@@ -88,6 +88,16 @@ export const orderTag = {
 } as const;
 
 export const requestTag = { pending: 'primary', done: 'success', rejected: 'danger', cancelled: 'default' } as const;
+export const expenseTag = {
+  pending: 'primary',
+  rejected: 'danger',
+  to_pay: 'success',
+  to_settle: 'warning',
+  settling: 'primary',
+  to_balance: 'success',
+  done: 'default',
+  voided: 'default',
+} as const;
 export const takeTag = { counting: 'warning', review: 'primary', done: 'success', voided: 'default' } as const;
 
 export const supplierTag = { new: 'primary', normal: 'success', paused: 'warning', blacklisted: 'danger' } as const;

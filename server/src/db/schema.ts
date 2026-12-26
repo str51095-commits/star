@@ -396,6 +396,8 @@ export interface NotifyMessagesTable {
   user_id: number;
   order_id: number | null;
   order_version: number | null;
+  expense_id: number | null;
+  expense_version: number | null;
   title: string;
   content: string;
   content_hash: string;
@@ -570,6 +572,50 @@ export interface StockLedgerTable {
 
 export type StockRequestType = 'issue' | 'return';
 export type StockRequestStatus = 'pending' | 'done' | 'rejected' | 'cancelled';
+export type ExpenseType = 'advance' | 'reimburse' | 'entertain';
+export type ExpenseStatus = 'pending' | 'rejected' | 'to_pay' | 'to_settle' | 'settling' | 'to_balance' | 'done' | 'voided';
+
+export interface ExpensesTable {
+  id: Generated<number>;
+  doc_no: string;
+  client_key: string;
+  type: ExpenseType;
+  status: ColumnType<ExpenseStatus, ExpenseStatus | undefined, ExpenseStatus>;
+  version: ColumnType<number, number | undefined, number>;
+  project_id: number | null;
+  reason: string;
+  occurred_on: string | null;
+  /** 分 */
+  amount: number;
+  actual_amount: number | null;
+  settle_note: string | null;
+  created_by: number;
+  created_at: CreatedAt;
+  submitted_at: ColumnType<Date, Date | undefined, Date>;
+  approved_by: number | null;
+  approved_at: Date | null;
+  settle_approved_by: number | null;
+  settle_approved_at: Date | null;
+  reject_reason: string | null;
+  voided_by: number | null;
+  voided_at: Date | null;
+  void_reason: string | null;
+}
+
+export type ExpensePaymentKind = 'pay' | 'topup' | 'refund';
+export interface ExpensePaymentsTable {
+  id: Generated<number>;
+  expense_id: number;
+  kind: ExpensePaymentKind;
+  amount: number;
+  paid_on: string;
+  created_by: number;
+  created_at: CreatedAt;
+  voided_by: number | null;
+  voided_at: Date | null;
+  void_reason: string | null;
+}
+
 export interface StockRequestsTable {
   id: Generated<number>;
   doc_no: string;
@@ -631,6 +677,8 @@ export interface StocktakeItemsTable {
 
 export interface Database {
   stock_requests: StockRequestsTable;
+  expenses: ExpensesTable;
+  expense_payments: ExpensePaymentsTable;
   stock_request_items: StockRequestItemsTable;
   stocktakes: StocktakesTable;
   stocktake_items: StocktakeItemsTable;

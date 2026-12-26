@@ -4,6 +4,7 @@ import { daysUntil, todayCN } from '../lib/dates.js';
 import { sha256 } from '../lib/tokens.js';
 import type { Conn } from '../materials/service.js';
 import { UNRECEIVED, yuan } from '../orders/service.js';
+import { EXPENSE_LABELS } from '../expenses/service.js';
 import { isAwaiting } from '../receiving/service.js';
 
 /** 正文里的网址先用这个占位，发送时换成系统网址 */
@@ -56,6 +57,8 @@ interface NewMessage {
   urgent: boolean;
   orderId?: number;
   orderVersion?: number;
+  expenseId?: number;
+  expenseVersion?: number;
   dedupeKey?: string;
   createdBy?: number;
 }
@@ -70,6 +73,8 @@ export async function enqueue(db: Conn, m: NewMessage): Promise<number | null> {
       user_id: m.userId,
       order_id: m.orderId ?? null,
       order_version: m.orderVersion ?? null,
+      expense_id: m.expenseId ?? null,
+      expense_version: m.expenseVersion ?? null,
       title: m.title,
       content: m.content,
       content_hash: sha256(`${m.title}\n${m.content}`),
@@ -148,6 +153,37 @@ export async function notifyOrder(db: Conn, orderId: number, event: Exclude<Noti
       orderId,
       orderVersion: o.version,
       dedupeKey: event === 'remind' ? `remind:${orderId}:${o.version}:${u.id}` : extra.dedupe && `${event}:${orderId}:${extra.dedupe}:${u.id}`,
+    });
+  }
+}
+
+/** 费用单的消息。应酬的事由只有总经理、管理员和财务能看，所以消息里一律不写事由和驳回原因。 */
+export async function notifyExpense(db: Conn, expenseId: number, event: 'pending' | 'to_pay' | 'approved' | 'rejected'): Promise<void> {
+  const e = await db
+    .selectFrom('expenses as e')
+    .innerJoin('users as u', 'u.id', 'e.created_by')
+    .select(['e.id', 'e.doc_no', 'e.type', 'e.status', 'e.version', 'e.amount', 'e.actual_amount', 'e.created_by', 'e.submitted_at', 'u.name as creator'])
+    .where('e.id', '=', expenseId)
+    .executeTakeFirstOrThrow();
+  const to =
+    event === 'pending' ? await withRole(db, 'gm') : event === 'to_pay' ? await withRole(db, 'finance') : await receivers(db).where('u.id', '=', e.created_by).execute();
+  const settled = e.actual_amount !== null;
+  const diff = settled ? e.actual_amount! - e.amount : 0;
+  const head = { pending: '待审批', to_pay: diff < 0 ? '待收回多余的钱' : diff > 0 ? '待补付' : '待付款', approved: '已批准', rejected: '已驳回' }[event];
+  const what = `${EXPENSE_LABELS[e.type]}${settled || e.type === 'reimburse' ? '报销' : '申请'}`;
+  const fen = event === 'to_pay' && settled ? Math.abs(diff) : settled ? e.actual_amount! : e.amount;
+  const title = cut([head, what, cut(mask(e.creator), 20), `${yuan(fen).replace(/\.00$/, '')} 元`, `单号 ${e.doc_no}`].join('｜'), 100);
+  const url = `${BASE}/expenses/${e.id}`;
+  for (const u of to) {
+    const lines = [`收件人：${u.name}`, `申请人：${e.creator}`, `提交时间：${timeCN(e.submitted_at)}`, ...(event === 'rejected' ? ['驳回原因请在系统里看'] : [])];
+    await enqueue(db, {
+      event,
+      userId: u.id,
+      title,
+      content: lines.map((l) => `<p>${esc(l)}</p>`).join('') + `<p><a href="${url}">${LINK_TEXT[event]}</a></p><p>打不开时，复制这个网址到浏览器：<br>${url}</p>`,
+      urgent: false,
+      expenseId: e.id,
+      expenseVersion: e.version,
     });
   }
 }
