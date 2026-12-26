@@ -8,6 +8,8 @@ export interface MaterialInfo {
   priceUnit: string;
   stockUnit: string;
   unitsPerStock: string;
+  /** 选的时候仓库还有多少 */
+  stock?: string;
 }
 export interface LocalDraft {
   userId: number;

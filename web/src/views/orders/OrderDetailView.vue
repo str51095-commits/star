@@ -217,6 +217,7 @@ const ensureId = async () => o.value.id;
           <b>{{ i.amount === null ? '—' : comma(i.amount) }}</b>
         </div>
         <CompareLine v-if="o.status !== 'voided'" :price="i.unitPrice" :compare="i.compare" @history="historyId = i.materialId" />
+        <div v-if="i.stock !== null" class="stock">仓库还有 {{ i.stock }} {{ i.stockUnit }}</div>
         <van-tag v-if="i.unitPrice && !Number(i.unitPrice)" type="warning" plain size="medium">单价为 0（赠送）</van-tag>
         <van-tag v-if="i.change?.over && o.status !== 'voided'" type="danger" plain size="medium">涨价超过 10%</van-tag>
       </div>
@@ -375,6 +376,11 @@ dd {
 .mname {
   font-size: 17px;
   font-weight: 600;
+}
+.stock {
+  margin-top: 4px;
+  font-size: 14px;
+  color: #15803d;
 }
 .calc {
   display: flex;

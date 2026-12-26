@@ -49,6 +49,8 @@ const project = ref<LocalDraft['project']>(null);
 const supplier = ref<LocalDraft['supplier']>(null);
 const materials = reactive(new Map<number, MaterialInfo>());
 const compares = reactive(new Map<number, Compare | null>());
+/** 仓库还有多少 */
+const stocks = reactive(new Map<number, string>());
 
 const unitKey = (m: MaterialInfo) => `${m.priceUnit}|${m.stockUnit}|${m.unitsPerStock}`;
 const isNew = computed(() => status.value === 'draft');
@@ -308,15 +310,21 @@ async function openSaved(id: number) {
     supplier: d.order.supplier,
     materials: d.items.map((i) => ({ id: i.materialId, name: i.name, spec: i.spec, priceUnit: i.priceUnit, stockUnit: i.stockUnit, unitsPerStock: i.unitsPerStock })),
   });
-  for (const i of d.items) compares.set(i.materialId, i.compare);
+  for (const i of d.items) {
+    compares.set(i.materialId, i.compare);
+    if (i.stock !== null) stocks.set(i.materialId, i.stock);
+  }
 }
 
 async function refreshCompare() {
   const ids = c.items.map((i) => i.materialId).filter((id) => !compares.has(id));
   if (!ids.length) return;
   try {
-    const r = await api.get<{ items: Record<string, Compare> }>(`/orders/compare?ids=${ids.join(',')}`);
-    for (const id of ids) compares.set(id, r.items[id] ?? null);
+    const r = await api.get<{ items: Record<string, Compare>; stock: Record<string, string> }>(`/orders/compare?ids=${ids.join(',')}`);
+    for (const id of ids) {
+      compares.set(id, r.items[id] ?? null);
+      stocks.set(id, r.stock[id] ?? '0');
+    }
   } catch {
     // 没网时不显示对比，不影响填写
   }
@@ -389,6 +397,9 @@ const lines = computed(() =>
     const m = materials.get(i.materialId)!;
     return {
       m,
+      stock: stocks.get(i.materialId),
+      /** 仓库里的就够用，不用买 */
+      enough: (toScaled(i.quantity, 3) ?? 0n) > 0n && (toScaled(stocks.get(i.materialId) ?? '0', 3) ?? 0n) >= toScaled(i.quantity, 3)!,
       fen: lineFen(i.unitPrice, i.quantity, m.unitsPerStock),
       converted: m.priceUnit !== m.stockUnit ? priceQuantity(i.quantity, m.unitsPerStock) : null,
     };
@@ -468,18 +479,50 @@ async function finish(kind: 'submit' | 'handoff') {
   }
 }
 
+/** 仓库够用的改成领用：从这张采购单里去掉，带着数量去填领用单 */
+async function toIssue(n: number) {
+  const i = c.items[n]!;
+  const m = materials.get(i.materialId)!;
+  try {
+    await showConfirmDialog({
+      title: '改为领用？',
+      message: `仓库还有 ${stocks.get(m.id)} ${m.stockUnit}，够用。"${m.name}"会从这张采购单里去掉，带你去填领用单。`,
+      confirmButtonText: '改为领用',
+    });
+  } catch {
+    return;
+  }
+  const to = `/stock/new?${new URLSearchParams({ type: 'issue', material: String(m.id), quantity: i.quantity, ...(c.projectId ? { project: String(c.projectId) } : {}) })}`;
+  // 只有这一种的，采购单就不用了
+  if (c.items.length === 1 && !files.value.length) {
+    try {
+      await discard();
+      await router.replace(to);
+    } catch (err) {
+      showToast(errorMessage(err));
+    }
+    return;
+  }
+  c.items.splice(n, 1);
+  await router.push(to);
+}
+
+/** 删掉没提交过的草稿 */
+async function discard() {
+  window.clearTimeout(timer);
+  while (running) await running;
+  if (orderId.value !== null) await api.post(`/orders/${orderId.value}/delete`);
+  closed = true;
+  clearLocal(userId, orderId.value);
+}
 async function remove() {
   try {
     await showConfirmDialog({ title: '删除这张草稿？', message: '还没有提交过，删除后找不回来。', confirmButtonText: '删除', confirmButtonColor: '#dc2626' });
   } catch {
     return;
   }
-  window.clearTimeout(timer);
-  while (running) await running;
   try {
-    if (orderId.value !== null) await api.post(`/orders/${orderId.value}/delete`);
-    closed = true;
-    clearLocal(userId, orderId.value);
+    await discard();
     showToast({ message: '已删除', type: 'success' });
     await router.replace('/orders');
   } catch (err) {
@@ -530,6 +573,10 @@ const title = computed(() => ({ to_fill: '补充采购单', rejected: '修改采
             <span>数量（{{ lines[n]!.m.stockUnit }}）</span>
             <input v-model="i.quantity" inputmode="decimal" placeholder="0" maxlength="20" autocomplete="off" />
           </label>
+        </div>
+        <div v-if="lines[n]!.stock !== undefined && lines[n]!.stock !== '0'" class="stock" :class="{ enough: lines[n]!.enough }">
+          <span>仓库还有 {{ lines[n]!.stock }} {{ lines[n]!.m.stockUnit }}{{ lines[n]!.enough ? '，够用' : '' }}</span>
+          <van-button v-if="lines[n]!.enough && isNew" size="small" round plain type="primary" @click="toIssue(n)">改为领用</van-button>
         </div>
         <CompareLine v-if="compares.has(i.materialId)" :price="i.unitPrice" :compare="compares.get(i.materialId)" @history="historyId = i.materialId" />
         <div v-if="isFree(i.unitPrice)" class="free">单价是 0，按赠送处理，不算进历史价格</div>
@@ -610,6 +657,23 @@ const title = computed(() => ({ to_fill: '补充采购单', rejected: '修改采
   margin-top: 6px;
   font-size: 13px;
   color: #b45309;
+}
+.stock {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+  font-size: 14px;
+  color: var(--xh-text-2);
+}
+.stock.enough {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #f0fdf4;
+  color: #15803d;
+}
+.stock .van-button {
+  flex: none;
 }
 .save {
   font-size: 12px;

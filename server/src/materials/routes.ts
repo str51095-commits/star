@@ -10,7 +10,7 @@ import { writeLog } from '../lib/oplog.js';
 import { idParam, pageQuery } from '../lib/params.js';
 import { cleanText, isDuplicate, materialKey, normalizeUnit, searchPatterns } from '../lib/text.js';
 import { parse } from '../lib/validate.js';
-import { mergeStock } from '../stock/service.js';
+import { inOpenStocktake, mergeStock, stockOf } from '../stock/service.js';
 import { pricePoints, usedInOrders } from './prices.js';
 import { applyAliases, CATEGORIES, insertMaterial, priceHistory, priceStats, refreshSearch } from './service.js';
 
@@ -76,7 +76,18 @@ async function stockUnitInUse(trx: Transaction<Database>, id: number, next: stri
     .where('o.status', 'in', ['pending', 'to_pay', 'to_receive', 'partial'])
     .limit(1)
     .executeTakeFirst();
-  return o ? `采购单 ${o.order_no} 还没走完，用的是现在的库存单位，等货到齐了再改` : null;
+  if (o) return `采购单 ${o.order_no} 还没走完，用的是现在的库存单位，等货到齐了再改`;
+  const r = await trx
+    .selectFrom('stock_request_items as i')
+    .innerJoin('stock_requests as r', 'r.id', 'i.request_id')
+    .select('r.doc_no')
+    .where('i.material_id', '=', id)
+    .where('r.status', '=', 'pending')
+    .limit(1)
+    .executeTakeFirst();
+  if (r) return `${r.doc_no} 还在等仓管确认，用的是现在的库存单位，等确认了再改`;
+  const t = await inOpenStocktake(trx, id);
+  return t ? `盘点单 ${t.doc_no} 里正在盘这种物资，等盘点完成再改库存单位` : null;
 }
 
 export async function materialRoutes(app: FastifyInstance, opts: { db: DB }) {
@@ -118,6 +129,7 @@ export async function materialRoutes(app: FastifyInstance, opts: { db: DB }) {
     for (const p of await pricePoints(db, { materialIds: rows.map((r) => r.id) })) {
       if (!last.has(p.materialId)) last.set(p.materialId, p.unitPrice);
     }
+    const stock = await stockOf(db, rows.map((r) => r.id));
     return {
       total: Number(total.n),
       items: rows.map((r) => ({
@@ -129,6 +141,7 @@ export async function materialRoutes(app: FastifyInstance, opts: { db: DB }) {
         stockUnit: r.stock_unit,
         unitsPerStock: trimDecimal(r.units_per_stock),
         lastPrice: last.get(r.id) ?? null,
+        stock: stock(r.id),
       })),
     };
   });
@@ -161,6 +174,7 @@ export async function materialRoutes(app: FastifyInstance, opts: { db: DB }) {
     // 按供应商筛选时，上次价、最低价、平均价也只算这一家的
     const supplierId = Number((req.query as { supplierId?: string }).supplierId) || 0;
     const points = supplierId ? all.filter((p) => p.supplierId === supplierId) : all;
+    const stock = await stockOf(db, [id]);
     return {
       material: {
         id: m.id,
@@ -170,6 +184,7 @@ export async function materialRoutes(app: FastifyInstance, opts: { db: DB }) {
         priceUnit: m.price_unit,
         stockUnit: m.stock_unit,
         unitsPerStock: trimDecimal(m.units_per_stock),
+        stock: stock(id),
         lowStock: m.low_stock === null ? null : trimDecimal(m.low_stock),
         aliases: aliases.map((a) => a.alias),
         priceUnitLocked: all.length > 0 || (await usedInOrders(db, id)),

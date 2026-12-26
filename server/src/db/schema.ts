@@ -533,7 +533,7 @@ export interface StockTable {
   updated_at: UpdatedAt;
 }
 
-export type StockDocType = 'purchase_in' | 'direct_in' | 'direct_out' | 'merge';
+export type StockDocType = 'purchase_in' | 'direct_in' | 'direct_out' | 'merge' | 'issue_out' | 'return_in' | 'stocktake';
 export interface StockDocsTable {
   id: Generated<number>;
   doc_no: string;
@@ -541,6 +541,8 @@ export interface StockDocsTable {
   warehouse_id: number;
   project_id: number | null;
   delivery_id: number | null;
+  request_id: number | null;
+  stocktake_id: number | null;
   reversal_of: number | null;
   created_by: number;
   created_at: CreatedAt;
@@ -566,7 +568,72 @@ export interface StockLedgerTable {
   created_at: CreatedAt;
 }
 
+export type StockRequestType = 'issue' | 'return';
+export type StockRequestStatus = 'pending' | 'done' | 'rejected' | 'cancelled';
+export interface StockRequestsTable {
+  id: Generated<number>;
+  doc_no: string;
+  client_key: string;
+  type: StockRequestType;
+  status: ColumnType<StockRequestStatus, StockRequestStatus | undefined, StockRequestStatus>;
+  warehouse_id: number;
+  project_id: number;
+  remark: string | null;
+  created_by: number;
+  created_at: CreatedAt;
+  handled_by: number | null;
+  handled_at: Date | null;
+  reject_reason: string | null;
+}
+
+export interface StockRequestItemsTable {
+  id: Generated<number>;
+  request_id: number;
+  material_id: number;
+  name: string;
+  spec: string;
+  stock_unit: string;
+  quantity: Decimal;
+}
+
+export type StocktakeStatus = 'counting' | 'review' | 'done' | 'voided';
+export interface StocktakesTable {
+  id: Generated<number>;
+  doc_no: string;
+  status: ColumnType<StocktakeStatus, StocktakeStatus | undefined, StocktakeStatus>;
+  version: ColumnType<number, number | undefined, number>;
+  warehouse_id: number;
+  created_by: number;
+  created_at: CreatedAt;
+  submitted_by: number | null;
+  submitted_at: Date | null;
+  reviewed_by: number | null;
+  reviewed_at: Date | null;
+  return_reason: string | null;
+  voided_by: number | null;
+  voided_at: Date | null;
+  void_reason: string | null;
+}
+
+export interface StocktakeItemsTable {
+  id: Generated<number>;
+  stocktake_id: number;
+  material_id: number;
+  name: string;
+  spec: string;
+  stock_unit: string;
+  book_qty: Decimal;
+  actual_qty: Decimal | null;
+  reason: string | null;
+  counted_by: number;
+  counted_at: Date;
+}
+
 export interface Database {
+  stock_requests: StockRequestsTable;
+  stock_request_items: StockRequestItemsTable;
+  stocktakes: StocktakesTable;
+  stocktake_items: StocktakeItemsTable;
   deliveries: DeliveriesTable;
   delivery_items: DeliveryItemsTable;
   order_exceptions: OrderExceptionsTable;

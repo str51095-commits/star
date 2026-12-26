@@ -212,7 +212,8 @@ describe('供应商', () => {
     const soon = (await buyer.post(url, { type: 'cert', name: '生产许可证', expiresOn: addDays(todayCN(), 30) })).json().id;
     await buyer.post(url, { type: 'cert', name: '还早的证', expiresOn: addDays(todayCN(), 31) });
     await buyer.post(url, { type: 'license', name: '营业执照' });
-    const todos = (await buyer.get('/api/todos')).json().items;
+    // 前面的用例设过低库存线，"库存不多"的待办不在这里看
+    const todos = (await buyer.get('/api/todos')).json().items.filter((t: { link: string }) => t.link !== '/stock?filter=low');
     expect(todos.map((t: { title: string }) => t.title)).toEqual(['资质还有 30 天到期：生产许可证']);
     expect((await staff.get('/api/todos')).json().items).toEqual([]);
 
@@ -238,7 +239,7 @@ describe('供应商', () => {
 
     expect((await buyer.post(`${url}/${soon}/void`)).statusCode).toBe(200);
     expect((await buyer.post(`${url}/${soon}/void`)).statusCode).toBe(404);
-    expect((await buyer.get('/api/todos')).json().items).toEqual([]);
+    expect((await buyer.get('/api/todos')).json().items.filter((t: { link: string }) => t.link !== '/stock?filter=low')).toEqual([]);
   });
 
   it('新表也没有删除权限', async () => {

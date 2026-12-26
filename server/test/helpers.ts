@@ -8,11 +8,14 @@ import type { FileStorage } from '../src/files/storage.js';
 import { hashPassword } from '../src/lib/password.js';
 import type { Role } from '../src/db/schema.js';
 
+/** 几组测试同时跑时，每组用自己的库和账号，互不影响：TEST_DB_SUFFIX=_1 */
+const SUFFIX = process.env.TEST_DB_SUFFIX ?? '';
+
 export const MYSQL = {
   host: process.env.TEST_DB_HOST ?? '127.0.0.1',
   port: Number(process.env.TEST_DB_PORT ?? 33306),
   rootPassword: process.env.TEST_DB_ROOT_PASSWORD ?? 'rootpw_test1',
-  database: 'procurement_test',
+  database: `procurement_test${SUFFIX}`,
 };
 
 export interface Ctx {
@@ -32,9 +35,9 @@ export async function resetDatabase(): Promise<void> {
     port: MYSQL.port,
     database: MYSQL.database,
     rootPassword: MYSQL.rootPassword,
-    appUser: 'app_test',
+    appUser: `app_test${SUFFIX}`,
     appPassword: 'apppw_test1',
-    backupUser: 'backup_test',
+    backupUser: `backup_test${SUFFIX}`,
     backupPassword: 'backuppw_test1',
     log: () => {},
   });
@@ -45,7 +48,7 @@ export async function setup(overrides: Partial<Config> = {}, storage: FileStorag
   const base = loadConfig({} as NodeJS.ProcessEnv);
   const config: Config = {
     ...base,
-    db: { host: MYSQL.host, port: MYSQL.port, user: 'app_test', password: 'apppw_test1', database: MYSQL.database },
+    db: { host: MYSQL.host, port: MYSQL.port, user: `app_test${SUFFIX}`, password: 'apppw_test1', database: MYSQL.database },
     cookieSecure: false,
     trustProxy: false,
     staticDir: '',

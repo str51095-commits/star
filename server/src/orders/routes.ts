@@ -20,7 +20,7 @@ import type { Conn } from '../materials/service.js';
 import { notifyOrder } from '../notify/messages.js';
 import { paymentOf } from '../payments/service.js';
 import { EXCEPTION_LABELS, hasOpenException, isAwaiting, overdueDays, receivingOf } from '../receiving/service.js';
-import { qtyText, qty } from '../stock/service.js';
+import { qtyText, qty, stockOf } from '../stock/service.js';
 import { SUPPLIER_STATUS_LABELS } from '../suppliers/service.js';
 import {
   assertSupplierUsable,
@@ -183,6 +183,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
         .limit(12)
         .execute(),
     ]);
+    const stock = await stockOf(db, materials.map((m) => m.id));
     return {
       prefs: prefs
         ? {
@@ -202,12 +203,13 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
         stockUnit: m.stock_unit,
         unitsPerStock: trimDecimal(m.units_per_stock),
         lastPrice: null,
+        stock: stock(m.id),
       })),
       filesEnabled: storage !== null,
     };
   });
 
-  /** 一种或几种物资的价格对比，填单价时用 */
+  /** 一种或几种物资的价格对比，还有仓库里有多少，填单时用 */
   app.get('/compare', async (req) => {
     requireUser(req);
     const ids = String((req.query as { ids?: string }).ids ?? '')
@@ -215,7 +217,8 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
       .map(Number)
       .filter((n) => Number.isInteger(n) && n > 0)
       .slice(0, 50);
-    return { items: Object.fromEntries(await compareMap(db, ids)) };
+    const stock = await stockOf(db, ids);
+    return { items: Object.fromEntries(await compareMap(db, ids)), stock: Object.fromEntries(ids.map((id) => [id, stock(id)])) };
   });
 
   async function createDraft(auth: AuthInfo, clientKey: string, content: OrderContent): Promise<{ id: number; rev: number; existed: boolean }> {
@@ -756,6 +759,8 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
     const saved = editing ? [] : await itemsOf(db, o.id, o.version);
     // 已批准的显示批准当时的对比；还在填的、待审批的显示现在的
     const live = editing || o.status === 'pending' ? await compareMap(db, editing ? r.materials.map((m) => m.id) : saved.map((i) => i.material_id)) : null;
+    // 还没付款的，让填单的人和总经理看到仓库还有多少
+    const stock = editing || ['pending', 'to_pay'].includes(o.status) ? await stockOf(db, editing ? r.materials.map((m) => m.id) : saved.map((i) => i.material_id)) : null;
     const items = editing
       ? r.content.items.map((i, n) => {
           const m = r.materials[n]!;
@@ -771,6 +776,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
             quantity: i.quantity,
             amount: line.amount === null ? null : yuan(line.amount),
             compare: live!.get(m.id) ?? null,
+            stock: stock!(m.id),
           };
         })
       : saved.map((i) => ({
@@ -788,6 +794,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
             : i.last_price && i.last_date
               ? { last: trimDecimal(i.last_price, 2), lastDate: i.last_date, lastSupplier: i.last_supplier ?? '' }
               : null,
+          stock: stock ? stock(i.material_id) : null,
         }));
     const people = new Map(
       (

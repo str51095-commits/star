@@ -87,4 +87,7 @@ export const orderTag = {
   voided: 'default',
 } as const;
 
+export const requestTag = { pending: 'primary', done: 'success', rejected: 'danger', cancelled: 'default' } as const;
+export const takeTag = { counting: 'warning', review: 'primary', done: 'success', voided: 'default' } as const;
+
 export const supplierTag = { new: 'primary', normal: 'success', paused: 'warning', blacklisted: 'danger' } as const;

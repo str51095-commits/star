@@ -6,6 +6,7 @@ import PageHeader from '../../components/PageHeader.vue';
 import PriceChart from '../../components/PriceChart.vue';
 import { api, errorMessage } from '../../api';
 import { debounce, usePagedList } from '../../paged';
+import { hasRole } from '../../session';
 import type { MaterialDetail, MaterialRow } from '../../types';
 
 const route = useRoute();
@@ -16,6 +17,8 @@ const loading = ref(true);
 const error = ref('');
 const supplierId = ref(0);
 const m = computed(() => data.value?.material);
+const isLow = computed(() => !!m.value && m.value.lowStock !== null && Number(m.value.stock) <= Number(m.value.lowStock));
+const viewer = hasRole('gm', 'buyer', 'finance', 'warehouse');
 
 async function load() {
   error.value = '';
@@ -62,7 +65,7 @@ async function merge(into: MaterialRow) {
   try {
     await showConfirmDialog({
       title: '确定合并吗？',
-      message: `"${full(m.value!)}"会并入"${full(into)}"，历史价格和别名都归过去，以后只留"${full(into)}"。合并后不能撤销。`,
+      message: `"${full(m.value!)}"会并入"${full(into)}"，历史价格、库存和别名都归过去，以后只留"${full(into)}"。合并后不能撤销。`,
       confirmButtonText: '确定合并',
       confirmButtonColor: '#dc2626',
     });
@@ -89,6 +92,11 @@ async function merge(into: MaterialRow) {
       <div class="card">
         <div class="name">{{ m.name }}</div>
         <div class="spec">{{ m.spec || '没填规格' }}</div>
+        <div class="stock" :class="{ low: isLow }">仓库还有 <b>{{ m.stock }}</b> {{ m.stockUnit }}<template v-if="isLow">（库存不多了）</template></div>
+        <div class="go">
+          <van-button v-if="m.stock !== '0'" size="small" round type="primary" :to="`/stock/new?type=issue&material=${m.id}`">领用</van-button>
+          <van-button v-if="viewer" size="small" round plain type="primary" :to="`/stock/ledger?materialId=${m.id}`">库存流水</van-button>
+        </div>
         <dl>
           <dt>分类</dt>
           <dd>{{ m.category }}</dd>
@@ -183,6 +191,24 @@ async function merge(into: MaterialRow) {
   font-size: 16px;
   color: var(--xh-text-2);
   word-break: break-all;
+}
+.stock {
+  margin-top: 12px;
+  font-size: 15px;
+}
+.stock b {
+  font-size: 22px;
+}
+.stock.low {
+  color: var(--xh-danger);
+}
+.go {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.go .van-button {
+  min-width: 84px;
 }
 dl {
   display: grid;

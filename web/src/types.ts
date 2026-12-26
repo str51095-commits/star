@@ -99,6 +99,97 @@ export interface MaterialRow {
   stockUnit: string;
   unitsPerStock: string;
   lastPrice: string | null;
+  /** 仓库里还有多少（库存单位） */
+  stock: string;
+}
+
+export interface StockRow {
+  id: number;
+  name: string;
+  spec: string;
+  unit: string;
+  quantity: string;
+  low: boolean;
+  lowStock: string | null;
+}
+export interface LedgerRow {
+  id: number;
+  materialId: number;
+  name: string;
+  spec: string;
+  unit: string;
+  change: string;
+  balance: string;
+  typeLabel: string;
+  docNo: string;
+  project: string | null;
+  requester: string | null;
+  operator: string;
+  source: { text: string; link: string } | null;
+  createdAt: string;
+}
+export type StockRequestStatus = 'pending' | 'done' | 'rejected' | 'cancelled';
+export interface StockRequestRow {
+  id: number;
+  docNo: string;
+  type: 'issue' | 'return';
+  typeLabel: string;
+  status: StockRequestStatus;
+  statusLabel: string;
+  project: string;
+  creator: string;
+  createdAt: string;
+  lines: Array<{ name: string; quantity: string; unit: string }>;
+}
+export interface StockLog {
+  id: number;
+  actionLabel: string;
+  operator: string | null;
+  reason: string | null;
+  createdAt: string;
+}
+export interface StockRequestDetail extends Omit<StockRequestRow, 'lines'> {
+  remark: string | null;
+  handler: string | null;
+  handledAt: string | null;
+  rejectReason: string | null;
+  stockDocNo: string | null;
+  items: Array<{ id: number; materialId: number; name: string; spec: string; unit: string; quantity: string; stock: string; short: boolean }>;
+  can: Record<'confirm' | 'reject' | 'cancel', boolean>;
+  logs: StockLog[];
+}
+export type StocktakeStatus = 'counting' | 'review' | 'done' | 'voided';
+export interface StocktakeRow {
+  id: number;
+  docNo: string;
+  status: StocktakeStatus;
+  statusLabel: string;
+  creator: string;
+  createdAt: string;
+  counted: number;
+  different: number;
+}
+export interface StocktakeDetail {
+  id: number;
+  docNo: string;
+  status: StocktakeStatus;
+  statusLabel: string;
+  version: number;
+  creator: string;
+  createdAt: string;
+  submitter: string | null;
+  submittedAt: string | null;
+  reviewer: string | null;
+  reviewedAt: string | null;
+  returnReason: string | null;
+  voidReason: string | null;
+  stockDocNo: string | null;
+  items: Array<{ materialId: number; name: string; spec: string; unit: string; book: string; actual: string; diff: string; reason: string; counter: string }>;
+  /** 账上有货、还没填数的 */
+  rest: Array<{ materialId: number; name: string; spec: string; unit: string; book: string }>;
+  can: Record<'count' | 'void' | 'review', boolean>;
+  selfCounted: boolean;
+  logs: StockLog[];
 }
 
 export interface PricePoint {
@@ -121,6 +212,7 @@ export interface MaterialDetail {
     priceUnit: string;
     stockUnit: string;
     unitsPerStock: string;
+    stock: string;
     lowStock: string | null;
     aliases: string[];
     priceUnitLocked: boolean;
@@ -304,6 +396,8 @@ export interface OrderItem {
   quantity: string;
   amount: string | null;
   compare: Compare | null;
+  /** 仓库还有多少；付款以后不显示 */
+  stock: string | null;
   change: PriceChange | null;
 }
 export interface OrderFile {

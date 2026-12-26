@@ -66,6 +66,7 @@ onMounted(async () => {
             <template #title>
               <div class="name">{{ m.name }}</div>
               <div class="spec">{{ m.spec || '没填规格' }}</div>
+              <div v-if="m.stock !== '0'" class="small">库存 {{ m.stock }} {{ m.stockUnit }}</div>
             </template>
             <template #value>
               <template v-if="m.lastPrice">

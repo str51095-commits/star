@@ -16,6 +16,7 @@ const isAdmin = computed(() => hasRole('admin'));
 const canProjects = computed(() => hasRole('gm', 'buyer', 'admin'));
 const canUnreceived = computed(() => hasRole('gm', 'buyer', 'finance'));
 const unreceived = ref<Unreceived | null>(null);
+const canStocktake = computed(() => hasRole('gm', 'buyer', 'finance', 'warehouse'));
 const canImport = computed(() => hasRole('buyer', 'admin'));
 
 async function load() {
@@ -102,6 +103,13 @@ const bigButtons = [
           />
         </van-cell-group>
       </template>
+
+      <div class="section-title">仓库</div>
+      <van-cell-group inset>
+        <van-cell title="库存（领用、退库）" icon="bag-o" is-link to="/stock" />
+        <van-cell title="领用和退库的单据" icon="records-o" is-link to="/stock/requests" />
+        <van-cell v-if="canStocktake" title="盘点" icon="completed-o" is-link to="/stocktakes" />
+      </van-cell-group>
 
       <div class="section-title">资料</div>
       <van-cell-group inset>

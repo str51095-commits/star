@@ -5,6 +5,7 @@ import { cosConfigured, type Config } from '../config.js';
 import type { DB } from '../db/index.js';
 import { addDays, daysUntil, todayCN } from '../lib/dates.js';
 import { orderTodos } from '../orders/routes.js';
+import { stockTodos } from '../stock/routes.js';
 import { readCertInfo } from './cert.js';
 
 export async function systemRoutes(app: FastifyInstance, opts: { db: DB; config: Config }) {
@@ -43,7 +44,7 @@ export async function systemRoutes(app: FastifyInstance, opts: { db: DB; config:
         items.push({ key: `alert_${a.id}`, title: a.title, detail: a.detail, link: '/admin/system', level: 'warn' });
       }
     }
-    items.push(...(await orderTodos(db, auth)));
+    items.push(...(await orderTodos(db, auth)), ...(await stockTodos(db, auth)));
     // 供应商资质到期前 30 天提醒（已经暂停、拉黑的供应商不提醒）
     if (hasRole(auth, 'buyer', 'admin')) {
       const quals = await db
