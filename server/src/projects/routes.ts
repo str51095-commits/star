@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { sql, type Transaction } from 'kysely';
+import { sql, type SqlBool, type Transaction } from 'kysely';
 import { z } from 'zod';
 import { hasRole, requireRole, requireUser } from '../auth/guards.js';
 import type { ListReader } from '../contracts/run.js';
@@ -15,9 +15,9 @@ import { cleanText, errMessage, isDuplicate, materialKey, normalizeUnit, supplie
 import { parse } from '../lib/validate.js';
 import { findMaterial, insertMaterial } from '../materials/service.js';
 import { APPROVED_STATUSES } from '../materials/prices.js';
-import { yuan } from '../orders/service.js';
+import { UNRECEIVED, yuan } from '../orders/service.js';
 import { stockOf } from '../stock/service.js';
-import { canEditList, canSeeSpending, canViewProject, currentList, LIST_FILE, listItems, listProgress } from './list.js';
+import { canEditList, canSeeSpending, canViewProject, currentList, LIST_FILE, listItems, listProgress, usedValue } from './list.js';
 
 /** 谁能添加项目、标记结束（B6） */
 const MANAGERS = ['gm', 'buyer', 'admin'] as const;
@@ -74,6 +74,9 @@ const nameSchema = z.object({
     .pipe(z.string().min(1, '请填写项目名称').max(100, '项目名称最多 100 个字')),
 });
 
+/** 停用的、取消了项目经理岗位的，已经管不了这个项目，不再显示他的名字 */
+const stillManager = sql<SqlBool>`u.status = 'active' and exists (select 1 from user_roles r where r.user_id = u.id and r.role = 'pm' and r.revoked_at is null)`;
+
 export async function projectRoutes(app: FastifyInstance, opts: { db: DB; storage: FileStorage | null; read: ListReader }) {
   const { db, storage, read } = opts;
 
@@ -83,7 +86,7 @@ export async function projectRoutes(app: FastifyInstance, opts: { db: DB; storag
     const { all, mine } = req.query as { all?: string; mine?: string };
     let q = db
       .selectFrom('projects as p')
-      .leftJoin('users as u', 'u.id', 'p.manager_id')
+      .leftJoin('users as u', (j) => j.onRef('u.id', '=', 'p.manager_id').on(stillManager))
       .leftJoin('project_lists as l', 'l.active_project_id', 'p.id')
       .select(['p.id', 'p.name', 'p.status', 'p.is_stock', 'p.created_at', 'p.ended_at', 'u.name as manager', 'l.version as list']);
     if (all !== '1') q = q.where('p.status', '=', 'active');
@@ -141,12 +144,15 @@ export async function projectRoutes(app: FastifyInstance, opts: { db: DB; storag
     app.post(`/:id/${path}`, async (req) => {
       const auth = requireRole(req, ...MANAGERS);
       const id = idParam(req);
+      const { confirmed } = parse(z.object({ confirmed: z.boolean().default(false) }), req.body ?? {});
       await db.transaction().execute(async (trx) => {
         const p = await trx.selectFrom('projects').selectAll().where('id', '=', id).forUpdate().executeTakeFirst();
         if (!p) throw notFound('找不到这个项目');
         if (p.is_stock) throw badRequest('"仓库备货"是固定项目，不能结束');
         if (p.status === to) return;
         const ended = to === 'ended';
+        const open = ended && !confirmed ? await openOf(trx, id) : '';
+        if (open) throw conflict(`这个项目${open}。确定要结束吗？`, { unfinished: open });
         await trx
           .updateTable('projects')
           .set({ status: to, ended_by: ended ? auth.userId : null, ended_at: ended ? new Date() : null })
@@ -158,13 +164,35 @@ export async function projectRoutes(app: FastifyInstance, opts: { db: DB; storag
     });
   }
 
+  /** 结束项目以前看一眼还有什么没办完 */
+  async function openOf(trx: Transaction<Database>, id: number): Promise<string> {
+    const o = await trx
+      .selectFrom('purchase_orders')
+      .select([
+        sql<number>`coalesce(sum(status in ('to_fill', 'pending', 'revising')), 0)`.as('deciding'),
+        sql<number>`coalesce(sum(status = 'to_pay'), 0)`.as('to_pay'),
+        sql<number>`coalesce(sum(status in (${sql.join(UNRECEIVED)})), 0)`.as('coming'),
+      ])
+      .where('project_id', '=', id)
+      .where('deleted_at', 'is', null)
+      .executeTakeFirstOrThrow();
+    const r = await trx.selectFrom('stock_requests').select(sql<number>`count(*)`.as('n')).where('project_id', '=', id).where('status', '=', 'pending').executeTakeFirstOrThrow();
+    const parts = [
+      [o.deciding, '张采购单没批'],
+      [o.to_pay, '张没付款'],
+      [o.coming, '张货没到齐或没处理完'],
+      [r.n, '张领用或退库没确认'],
+    ].filter(([n]) => Number(n));
+    return parts.length ? `还有 ${parts.map(([n, w]) => `${n} ${w}`).join('、')}` : '';
+  }
+
   // ---------- 项目页面：清单、领用、花费 ----------
 
   app.get('/:id', async (req) => {
     const auth = requireUser(req);
     const id = idParam(req);
     if (!canViewProject(auth, id)) throw notFound('找不到这个项目，或者你没有权限看');
-    const p = await db.selectFrom('projects as p').leftJoin('users as u', 'u.id', 'p.manager_id').select(['p.id', 'p.name', 'p.status', 'p.is_stock', 'p.manager_id', 'u.name as manager']).where('p.id', '=', id).executeTakeFirst();
+    const p = await db.selectFrom('projects as p').leftJoin('users as u', (j) => j.onRef('u.id', '=', 'p.manager_id').on(stillManager)).select(['p.id', 'p.name', 'p.status', 'p.is_stock', 'u.id as manager_id', 'u.name as manager']).where('p.id', '=', id).executeTakeFirst();
     if (!p) throw notFound('找不到这个项目');
     const list = p.is_stock ? undefined : await currentList(db, id);
     const [progress, files, managers, logs, spending] = await Promise.all([
@@ -206,7 +234,8 @@ export async function projectRoutes(app: FastifyInstance, opts: { db: DB; storag
 
   /** 批准过的采购单（作废、撤回修改的不算），加上挂在这个项目上的费用实际付出去的钱 */
   async function spendingOf(id: number) {
-    const [o, e] = await Promise.all([
+    const [used, o, e] = await Promise.all([
+      usedValue(db, id),
       db
         .selectFrom('purchase_orders as o')
         .leftJoin('payments as y', 'y.active_order_id', 'o.id')
@@ -225,7 +254,7 @@ export async function projectRoutes(app: FastifyInstance, opts: { db: DB; storag
         .executeTakeFirstOrThrow(),
     ]);
     const paid = BigInt(o.paid ?? 0) - BigInt(o.refund);
-    return { orders: Number(o.n), approved: yuan(BigInt(o.approved ?? 0)), paid: yuan(paid), expenses: yuan(BigInt(e.paid)), total: yuan(paid + BigInt(e.paid)) };
+    return { orders: Number(o.n), approved: yuan(BigInt(o.approved ?? 0)), paid: yuan(paid), expenses: yuan(BigInt(e.paid)), total: yuan(paid + BigInt(e.paid)), used: yuan(used.fen), unpriced: used.unpriced };
   }
 
   app.post('/:id/manager', async (req) => {

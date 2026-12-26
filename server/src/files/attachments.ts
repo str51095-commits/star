@@ -6,10 +6,10 @@ import type { DB } from '../db/index.js';
 import { AppError, badRequest, notFound } from '../lib/errors.js';
 import { idParam } from '../lib/params.js';
 import { cleanText, errMessage } from '../lib/text.js';
-import { canView } from '../orders/service.js';
+import { canSeePapers, canView } from '../orders/service.js';
 import { canSeeAccount, RECEIPT_FILE } from '../payments/service.js';
 import { canViewExpense, EXPENSE_FILE, EXPENSE_RECEIPT } from '../expenses/service.js';
-import { canSeeInvoice, INVOICE_FILE, PHOTO_FILE, REFUND_FILE } from '../receiving/service.js';
+import { INVOICE_FILE, PHOTO_FILE, REFUND_FILE } from '../receiving/service.js';
 import { canViewProject, LIST_FILE } from '../projects/list.js';
 import type { FileStorage } from './storage.js';
 
@@ -86,14 +86,14 @@ export async function attachmentRoutes(app: FastifyInstance, opts: { db: DB; sto
     let orderId = a.owner_id;
     if (a.owner_type === PHOTO_FILE) orderId = (await db.selectFrom('deliveries').select('order_id').where('id', '=', a.owner_id).executeTakeFirstOrThrow()).order_id;
     else if (a.owner_type !== 'order_contract' && a.owner_type !== INVOICE_FILE) return false;
-    // 合同、到货照片：能看这张单的人就能看；发票上有供应商账号，仓管不能看
+    // 到货照片：能看这张单的人就能看；合同和发票上有收款账号，仓管和项目经理不能看
     const o = await db
       .selectFrom('purchase_orders')
       .select(['status', 'created_by', 'submitted_by', 'project_id'])
       .where('id', '=', orderId)
       .where('deleted_at', 'is', null)
       .executeTakeFirst();
-    return !!o && canView(auth, o) && (a.owner_type !== INVOICE_FILE || canSeeInvoice(auth, o));
+    return !!o && canView(auth, o) && (a.owner_type === PHOTO_FILE || canSeePapers(auth, o));
   }
 
   /** 看附件：先核对登录和权限，再由服务器从 COS 取出来，不给外部链接（D16） */

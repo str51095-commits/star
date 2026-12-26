@@ -1,4 +1,4 @@
-import { hasRole } from '../auth/guards.js';
+import { hasRole, owns } from '../auth/guards.js';
 import type { AuthInfo } from '../auth/session.js';
 import type { ExpenseStatus, ExpenseType } from '../db/schema.js';
 
@@ -28,12 +28,14 @@ export function statusLabel(e: Head): string {
 }
 
 export function expenseCan(auth: AuthInfo, e: Head) {
-  const mine = e.created_by === auth.userId;
+  const self = e.created_by === auth.userId;
+  /** 申请人停用以后，总经理和管理员替他报销 */
+  const mine = owns(auth, e.created_by);
   const top = hasRole(auth, 'gm');
   const finance = hasRole(auth, 'finance');
   return {
     /** 批准之前都能改，改了要重新审批 */
-    edit: mine && (e.status === 'pending' || e.status === 'rejected'),
+    edit: self && (e.status === 'pending' || e.status === 'rejected'),
     /** 花完了来报实际金额；批准之前能改 */
     settle: mine && (e.status === 'to_settle' || e.status === 'settling'),
     files: mine && ['pending', 'rejected', 'to_settle', 'settling'].includes(e.status),

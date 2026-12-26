@@ -218,11 +218,13 @@ const ensureId = async () => o.value.id;
         </div>
         <CompareLine v-if="o.status !== 'voided'" :price="i.unitPrice" :compare="i.compare" @history="historyId = i.materialId" />
         <div v-if="i.stock !== null" class="stock">仓库还有 {{ i.stock }} {{ i.stockUnit }}</div>
+        <div v-if="i.list" class="muted small">{{ i.list.inList ? `项目清单要 ${comma(i.list.need!)} ${i.stockUnit}，已有 ${comma(i.list.have!)}` : '项目清单里没有这种' }}</div>
+        <van-tag v-if="i.list?.over" type="danger" plain size="medium">超出清单 {{ comma(i.list.over) }} {{ i.stockUnit }}</van-tag>
         <van-tag v-if="i.unitPrice && !Number(i.unitPrice)" type="warning" plain size="medium">单价为 0（赠送）</van-tag>
         <van-tag v-if="i.change?.over && o.status !== 'voided'" type="danger" plain size="medium">涨价超过 10%</van-tag>
       </div>
 
-      <OrderFiles :files="d.files" :enabled="d.filesEnabled" :can-edit="d.can.files" :ensure-id="ensureId" @change="load" />
+      <OrderFiles v-if="d.files" :files="d.files" :enabled="d.filesEnabled" :can-edit="d.can.files" :ensure-id="ensureId" @change="load" />
 
       <template v-if="d.payment">
         <div class="section-title">付款</div>
@@ -376,6 +378,13 @@ dd {
 .mname {
   font-size: 17px;
   font-weight: 600;
+}
+.item .van-tag {
+  margin: 6px 6px 0 0;
+}
+.small {
+  margin-top: 4px;
+  font-size: 14px;
 }
 .stock {
   margin-top: 4px;

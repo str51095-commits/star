@@ -5,7 +5,7 @@ import { daysUntil, todayCN } from '../lib/dates.js';
 import { divRound } from '../lib/decimal.js';
 import { badRequest } from '../lib/errors.js';
 import type { Conn } from '../materials/service.js';
-import { canViewAll, PAID, UNRECEIVED, yuan, type OrderHead } from '../orders/service.js';
+import { canSeePapers, PAID, UNRECEIVED, yuan } from '../orders/service.js';
 import { canSeeAccount } from '../payments/service.js';
 import { qty, qtyText } from '../stock/service.js';
 
@@ -174,9 +174,6 @@ export async function claimFiles(trx: Transaction<Database>, ids: number[], from
   if (Number(r.numUpdatedRows) !== unique.length) throw badRequest('有文件没有传好，请去掉后重新选择');
 }
 
-/** 发票上有供应商的收款账号，只当仓管的不能看（B2） */
-export const canSeeInvoice = (auth: AuthInfo, o: OrderHead) => canViewAll(auth) || o.created_by === auth.userId || o.submitted_by === auth.userId;
-
 // ---------- 单据详情里的到货部分 ----------
 
 const nameOf = (i: { name: string; spec: string }) => [i.name, i.spec].filter(Boolean).join(' ');
@@ -297,7 +294,7 @@ export async function receivingOf(db: Conn, auth: AuthInfo, o: Order) {
       // 凭证上有银行账号，和付款回单一样处理
       files: canSeeAccount(auth) ? filesOf(REFUND_FILE, r.id) : null,
     })),
-    invoices: canSeeInvoice(auth, o) ? invoices : null,
+    invoices: canSeePapers(auth, o) ? invoices : null,
     invoiceCount: invoices.length,
     invoiceDone: o.invoice_done_at ? { by: invoiceBy?.name ?? '', at: o.invoice_done_at } : null,
     doneAt: o.done_at,

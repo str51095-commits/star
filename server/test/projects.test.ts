@@ -382,10 +382,186 @@ describe('采购单、领用和花费', () => {
     const waiting = await order(A, (await item('中压块')).materialId, '1', '100');
     await approve(waiting);
     await order(A, (await item('中压块')).materialId, '9', '100');
-    for (const c of [gm, admin, finance]) expect((await detail(A, c)).spending).toEqual({ orders: 3, approved: '435.00', paid: '335.00', expenses: '66.50', total: '401.50' });
+    for (const c of [gm, admin, finance]) expect((await detail(A, c)).spending).toEqual({ orders: 3, approved: '435.00', paid: '335.00', expenses: '66.50', total: '401.50', used: expect.any(String), unpriced: expect.any(Number) });
     for (const c of [pm, buyer, keeper]) expect((await detail(A, c)).spending).toBeNull();
     const text = JSON.stringify(await detail(A, pm));
     expect(text).not.toContain('401.50');
     expect((await detail(A, pm)).managers).toBeNull();
+  });
+});
+
+describe('按清单采购，和清单比一比', () => {
+  let C = 0;
+  let cable = 0, box = 0;
+  const receive = async (o: number, quantity: string, c = keeper) => {
+    const d = (await c.get(`/api/orders/${o}`)).json();
+    const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(40)]);
+    const photo = (await c.upload(`/api/orders/${o}/photos?name=a.jpg`, jpg)).json().id;
+    const r = await c.post(`/api/orders/${o}/deliveries`, { clientKey: `delivery-key-${++seq}`, deliveredOn: today, deliveryType: 'warehouse', remark: '', photoIds: [photo], items: [{ itemId: d.receiving.items[0].id, received: quantity, accepted: quantity, reason: '' }] });
+    expect(r.statusCode).toBe(200);
+  };
+  const row = async (name = '光伏线') => item(name, C);
+  const numbers = async () => {
+    const i = await row();
+    return [i.bought, i.coming, i.issued, i.short, i.overBought];
+  };
+
+  it('已买、没到、还差多少：等审批的、交给采购员的也算；驳回、作废的不算；领走的和买来的不重复算', async () => {
+    C = (await gm.post('/api/projects', { name: 'E 屋顶二期' })).json().id;
+    await gm.post(`/api/projects/${C}/manager`, { userId: pmId });
+    await save([{ name: '光伏线', spec: '红', unit: '米', quantity: '1000' }, { name: '汇流箱', unit: '台', quantity: '2' }], 0, pm, C);
+    cable = (await row()).materialId;
+    box = (await row('汇流箱')).materialId;
+    expect(await numbers()).toEqual(['0', '0', '0', '1000', null]);
+    const a = await order(C, cable, '2', '300');
+    expect(await numbers()).toEqual(['300', '300', '0', '700', null]);
+    await approve(a);
+    await pay(a);
+    await receive(a, '100');
+    expect(await numbers()).toEqual(['300', '200', '0', '700', null]);
+    await receive(a, '200');
+    await confirm(await ask('issue', [[cable, '250']], C));
+    expect(await numbers()).toEqual(['300', '0', '250', '700', null]);
+
+    // 交给采购员补充的，还没正式明细
+    const content = { projectId: C, supplierId: null, items: [{ materialId: cable, unitPrice: '', quantity: '50', unitKey: '' }], freight: '0', discount: '0', expectedOn: null, deliveryType: 'warehouse', address: '', receiver: '', remark: '', urgent: false, urgentReason: '' };
+    const h = (await pm.post('/api/orders', { clientKey: `order-key-${++seq}`, content })).json();
+    expect((await pm.post(`/api/orders/${h.id}/handoff`, { rev: 1, content })).statusCode).toBe(200);
+    expect(await numbers()).toEqual(['350', '50', '250', '650', null]);
+    await gm.post(`/api/orders/${h.id}/void`, { reason: '不要了' });
+    const b = await order(C, cable, '2', '10');
+    await gm.post(`/api/orders/${b}/reject`, { version: 1, reason: '贵' });
+    expect(await numbers()).toEqual(['300', '0', '250', '700', null]);
+
+    // 从仓库备货领的，没给这个项目买过，也不用再买
+    await setStock([[cable, '900']]);
+    await confirm(await ask('issue', [[cable, '150']], C));
+    expect(await numbers()).toEqual(['300', '0', '400', '600', null]);
+  });
+
+  it('审批时标出买多了、不在清单里的；没有清单的项目不标', async () => {
+    const other = (await staff.post('/api/materials', { name: '扳手', spec: '', category: '其他', priceUnit: '把' })).json().id;
+    const ok = await order(C, cable, '2', '600');
+    const over = await order(C, box, '900', '3');
+    const outside = await order(C, other, '30', '1');
+    const bare = (await gm.post('/api/projects', { name: '没清单的项目' })).json().id;
+    const plain = await order(bare, box, '900', '3');
+    const note = async (id: number) => (await gm.get(`/api/orders/${id}`)).json().items[0].list;
+    expect(await note(ok)).toEqual({ inList: true, need: '1000', have: '400', over: null });
+    expect(await note(over)).toEqual({ inList: true, need: '2', have: '0', over: '1' });
+    expect(await note(outside)).toEqual({ inList: false, need: null, have: null, over: null });
+    expect(await note(plain)).toBeNull();
+    const pending = (await gm.get('/api/orders/pending')).json().items;
+    expect([ok, over, outside, plain].map((id) => pending.find((o: any) => o.id === id).overList)).toEqual([false, true, false, false]);
+    expect(await row('汇流箱')).toMatchObject({ bought: '3', short: '0', overBought: '1' });
+    await approve(over);
+    expect(await note(over)).toBeNull();
+  });
+
+  it('用料价值按平均买价算，没有买价的另外说明；看不到花费的人也看不到', async () => {
+    // 光伏线领了 400 米：批准过的 300 米 600 元，平均 2 元
+    await setStock([[box, '5']]);
+    const nail = (await staff.post('/api/materials', { name: '没买过的', spec: '', category: '其他', priceUnit: '个' })).json().id;
+    const old = (await staff.post('/api/materials', { name: '以前买的组件', spec: '600W', category: '组件', priceUnit: 'W', stockUnit: '块', unitsPerStock: '600' })).json().id;
+    const batch = await ctx.db.insertInto('import_batches').values({ type: 'prices', file_name: 'x.xlsx', total_rows: 1, success_rows: 1, skipped_rows: 0, failed_rows: 0, imported_by: pmId } as any).executeTakeFirstOrThrow();
+    for (const unit_price of ['0.7', '0.8']) await ctx.db.insertInto('imported_prices').values({ batch_id: Number(batch.insertId), material_id: old, supplier_id: supplier, purchased_on: '2026-01-01', unit_price } as any).execute();
+    await setStock([[nail, '5'], [old, '10']]);
+    expect((await detail(C)).spending).toMatchObject({ used: '800.00', unpriced: 0 });
+    await confirm(await ask('issue', [[nail, '1'], [old, '2']], C));
+    // 2 块 × 600 瓦 × 0.75 = 900
+    expect((await detail(C)).spending).toMatchObject({ used: '1700.00', unpriced: 1 });
+    await confirm(await ask('return', [[cable, '100']], C));
+    expect((await detail(C)).spending.used).toBe('1500.00');
+    expect(JSON.stringify(await detail(C, pm))).not.toContain('1500.00');
+  });
+
+  it('还有没办完的单，结束项目前先提醒；确认后可以结束', async () => {
+    await ask('issue', [[box, '1']], C);
+    const r = await buyer.post(`/api/projects/${C}/end`);
+    expect(r.statusCode).toBe(409);
+    expect(r.json().error).toContain('还有 2 张采购单没批、1 张没付款、1 张领用或退库没确认');
+    expect((await detail(C)).project.status).toBe('active');
+    expect((await buyer.post(`/api/projects/${C}/end`, { confirmed: true })).statusCode).toBe(200);
+    expect((await detail(C)).project.status).toBe('ended');
+    expect((await buyer.post(`/api/projects/${C}/reopen`)).statusCode).toBe(200);
+  });
+});
+
+describe('合同不给仓管和项目经理看', () => {
+  it('自己提交的能看，别人提交的只知道没有权限', async () => {
+    const o = await order(A, (await item('中压块')).materialId, '1', '7');
+    const pdf = Buffer.from('%PDF-1.4 test contract content');
+    const fid = (await staff.upload(`/api/orders/${o}/files?name=a.pdf`, pdf)).json().id;
+    await approve(o);
+    await pay(o);
+    for (const c of [staff, gm, admin, buyer, finance]) {
+      expect((await c.get(`/api/orders/${o}`)).json().files).toHaveLength(1);
+      expect((await c.get(`/api/attachments/${fid}`)).statusCode).toBe(200);
+    }
+    for (const c of [keeper, pm]) {
+      expect((await c.get(`/api/orders/${o}`)).json().files).toBeNull();
+      expect((await c.get(`/api/attachments/${fid}`)).statusCode).toBe(404);
+    }
+    const own = await order(A, (await item('中压块')).materialId, '1', '8', {}, pm);
+    const mine = (await pm.upload(`/api/orders/${own}/files?name=a.pdf`, pdf)).json().id;
+    expect((await pm.get(`/api/attachments/${mine}`)).statusCode).toBe(200);
+  });
+});
+
+describe('员工停用以后', () => {
+  it('停用前列出没办完的事；停用后总经理和管理员接着办，别人不行；恢复以后还给他', async () => {
+    const id = await createUser(ctx.db, { name: '老吴', phone: '13800000011', roles: ['pm'] });
+    const wu = new Client(ctx.app, '10.0.0.9');
+    await wu.login('13800000011');
+    const D = (await gm.post('/api/projects', { name: 'D 停车场' })).json().id;
+    await gm.post(`/api/projects/${D}/manager`, { userId: id });
+    const m = (await item('中压块')).materialId;
+    const paid = await order(D, m, '1', '20', {}, wu);
+    await approve(paid);
+    await pay(paid);
+    const bad = await order(D, m, '1', '30', {}, wu);
+    await gm.post(`/api/orders/${bad}/reject`, { version: 1, reason: '贵' });
+    const waiting = await order(D, m, '1', '40', {}, wu);
+    const adv = (await wu.post('/api/expenses', { clientKey: `expense-key-${++seq}`, type: 'advance', projectId: D, reason: '开工', occurredOn: null, amount: '3000' })).json().id;
+    await gm.post(`/api/expenses/${adv}/approve`, { version: 1 });
+    await finance.post(`/api/expenses/${adv}/pay`, { version: 2, paidOn: today });
+
+    const left = async () => (await admin.get(`/api/admin/users/${id}`)).json().unfinished;
+    expect((await left()).map((x: any) => x.title)).toEqual(['采购单：中压块 20 套', '采购单：中压块 30 套', '预支 3000.00 元', '项目：D 停车场']);
+    const todo = async (c: Client) => (await c.get('/api/todos')).json().items.filter((t: any) => t.key.startsWith('takeover'));
+    expect(await todo(gm)).toEqual([]);
+    // 他还在的时候，总经理不能替他报销
+    expect((await gm.post(`/api/expenses/${adv}/settle`, { version: 3, amount: '2900' })).statusCode).toBe(403);
+    expect((await admin.post(`/api/admin/users/${id}/disable`)).statusCode).toBe(200);
+
+    for (const c of [gm, admin]) expect(await todo(c)).toMatchObject([{ title: '老吴已停用，还有 4 件事没办完', link: `/admin/users/${id}` }]);
+    for (const c of [buyer, finance, keeper, pm]) expect(await todo(c)).toEqual([]);
+    expect((await detail(D)).project).toMatchObject({ manager: null, managerId: null });
+    expect((await gm.get('/api/projects?all=1')).json().items.find((p: any) => p.id === D).manager).toBeNull();
+
+    expect((await gm.get(`/api/expenses/${adv}`)).json().can).toMatchObject({ settle: true, files: true, edit: false });
+    expect((await finance.post(`/api/expenses/${adv}/settle`, { version: 3, amount: '2900' })).statusCode).toBe(403);
+    expect((await gm.post(`/api/expenses/${adv}/settle`, { version: 3, amount: '2900' })).statusCode).toBe(200);
+    const can = async (o: number, c = gm) => (await c.get(`/api/orders/${o}`)).json().can;
+    expect(await can(paid)).toMatchObject({ receive: true, invoices: true, delivery: true, rate: false });
+    expect(await can(bad)).toMatchObject({ edit: true, void: true });
+    expect(await can(waiting)).toMatchObject({ approve: true, revise: false });
+    expect(await can(paid, finance)).toMatchObject({ receive: false });
+    await gm.post(`/api/projects/${D}/manager`, { userId: pmId });
+    await gm.post(`/api/orders/${bad}/void`, { reason: '人走了' });
+    expect((await left()).map((x: any) => x.title)).toEqual(['采购单：中压块 20 套']);
+
+    await admin.post(`/api/admin/users/${id}/enable`);
+    expect(await todo(gm)).toEqual([]);
+    expect(await can(paid)).toMatchObject({ receive: false });
+  });
+
+  it('取消项目经理岗位后，项目上不再显示他的名字', async () => {
+    const D = (await gm.get('/api/projects?all=1')).json().items.find((p: any) => p.name === 'D 停车场');
+    expect(D.manager).toBe('项目经理甲');
+    await admin.put(`/api/admin/users/${pmId}/roles`, { roles: [] });
+    expect((await detail(D.id)).project).toMatchObject({ manager: null, managerId: null });
+    await admin.put(`/api/admin/users/${pmId}/roles`, { roles: ['pm'] });
+    expect((await detail(D.id)).project.manager).toBe('项目经理甲');
   });
 });

@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { sql } from 'kysely';
+import { takeoverTodos } from '../admin/unfinished.js';
 import { hasRole, requireRole, requireUser } from '../auth/guards.js';
 import { cosConfigured, type Config } from '../config.js';
 import type { DB } from '../db/index.js';
@@ -45,7 +46,7 @@ export async function systemRoutes(app: FastifyInstance, opts: { db: DB; config:
         items.push({ key: `alert_${a.id}`, title: a.title, detail: a.detail, link: '/admin/system', level: 'warn' });
       }
     }
-    items.push(...(await orderTodos(db, auth)), ...(await stockTodos(db, auth)), ...(await expenseTodos(db, auth)));
+    items.push(...(await takeoverTodos(db, auth)), ...(await orderTodos(db, auth)), ...(await stockTodos(db, auth)), ...(await expenseTodos(db, auth)));
     // 供应商资质到期前 30 天提醒（已经暂停、拉黑的供应商不提醒）
     if (hasRole(auth, 'buyer', 'admin')) {
       const quals = await db

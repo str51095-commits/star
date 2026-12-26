@@ -3,6 +3,7 @@ import { sql } from 'kysely';
 import type { DB } from '../db/index.js';
 import type { OrderStatus } from '../db/schema.js';
 import { todayCN } from '../lib/dates.js';
+import { EXPENSE_LABELS } from '../expenses/service.js';
 import { badRequest } from '../lib/errors.js';
 import { APPROVED_STATUSES } from '../materials/prices.js';
 import { PAID, ORDER_STATUS_LABELS, UNRECEIVED, yuan } from '../orders/service.js';
@@ -93,12 +94,52 @@ export async function statOrders(db: DB, range: Range): Promise<StatOrder[]> {
   }));
 }
 
+export interface StatExpense {
+  docNo: string;
+  paidOn: string;
+  type: string;
+  kind: string;
+  projectId: number | null;
+  project: string;
+  reason: string;
+  creator: string;
+  /** 退回来的是负数 */
+  amount: bigint;
+}
+const KIND_LABELS = { pay: '付款', topup: '补付', refund: '退回' } as const;
+
+/** 这段时间预支、垫付、应酬实际付出去的钱，按付款日期算；登记作废的不算，退回来的减掉 */
+export async function statExpenses(db: DB, range: Range): Promise<StatExpense[]> {
+  let q = db
+    .selectFrom('expense_payments as y')
+    .innerJoin('expenses as x', 'x.id', 'y.expense_id')
+    .innerJoin('users as u', 'u.id', 'x.created_by')
+    .leftJoin('projects as p', 'p.id', 'x.project_id')
+    .where('y.voided_at', 'is', null);
+  if (range.from) q = q.where('y.paid_on', '>=', `${range.from}-01`);
+  if (range.to) q = q.where('y.paid_on', '<', `${nextMonth(range.to)}-01`);
+  const rows = await q.select(['x.doc_no', 'x.type', 'x.reason', 'x.project_id', 'p.name as project', 'u.name as creator', 'y.kind', 'y.amount', 'y.paid_on']).orderBy('y.paid_on', 'desc').orderBy('y.id', 'desc').execute();
+  return rows.map((r) => ({
+    docNo: r.doc_no,
+    paidOn: r.paid_on,
+    type: EXPENSE_LABELS[r.type],
+    kind: KIND_LABELS[r.kind],
+    projectId: r.project_id,
+    project: r.project ?? '没选项目',
+    reason: r.reason,
+    creator: r.creator,
+    amount: r.kind === 'refund' ? -BigInt(r.amount) : BigInt(r.amount),
+  }));
+}
+
 export interface Sum {
   orders: number;
   approved: bigint;
   paid: bigint;
   refund: bigint;
   unreceived: bigint;
+  /** 预支、垫付、应酬；不分供应商 */
+  expenses: bigint;
 }
 export interface Group extends Sum {
   /** 月份，或者项目、供应商的编号 */
@@ -106,7 +147,7 @@ export interface Group extends Sum {
   name: string;
 }
 
-const zero = (): Sum => ({ orders: 0, approved: 0n, paid: 0n, refund: 0n, unreceived: 0n });
+const zero = (): Sum => ({ orders: 0, approved: 0n, paid: 0n, refund: 0n, unreceived: 0n, expenses: 0n });
 function add(s: Sum, o: StatOrder) {
   s.orders += 1;
   s.approved += o.approved;
@@ -116,32 +157,37 @@ function add(s: Sum, o: StatOrder) {
 }
 
 export type By = 'month' | 'project' | 'supplier';
+const monthKey = (d: string): [string, string] => [d.slice(0, 7), `${Number(d.slice(0, 4))} 年 ${Number(d.slice(5, 7))} 月`];
 const KEYS: Record<By, (o: StatOrder) => [string, string]> = {
-  month: (o) => [o.approvedOn.slice(0, 7), `${Number(o.approvedOn.slice(0, 4))} 年 ${Number(o.approvedOn.slice(5, 7))} 月`],
+  month: (o) => monthKey(o.approvedOn),
   project: (o) => [String(o.projectId), o.project],
   supplier: (o) => [String(o.supplierId), o.supplier],
 };
 
-export function groupBy(orders: StatOrder[], by: By): Group[] {
+export function groupBy(orders: StatOrder[], expenses: StatExpense[], by: By): Group[] {
   const map = new Map<string, Group>();
-  for (const o of orders) {
-    const [key, name] = KEYS[by](o);
+  const group = ([key, name]: [string, string]) => {
     let g = map.get(key);
     if (!g) map.set(key, (g = { key, name, ...zero() }));
-    add(g, o);
-  }
+    return g;
+  };
+  for (const o of orders) add(group(KEYS[by](o)), o);
+  if (by !== 'supplier') for (const e of expenses) group(by === 'month' ? monthKey(e.paidOn) : [String(e.projectId ?? 'none'), e.project]).expenses += e.amount;
   const list = [...map.values()];
   // 月份从近到远；项目、供应商按金额从大到小
-  return by === 'month' ? list.sort((a, b) => (a.key < b.key ? 1 : -1)) : list.sort((a, b) => (a.approved === b.approved ? Number(a.key) - Number(b.key) : a.approved < b.approved ? 1 : -1));
+  return by === 'month' ? list.sort((a, b) => (a.key < b.key ? 1 : -1)) : list.sort((a, b) => (compare(b.approved, a.approved) || compare(b.expenses, a.expenses) || a.name.localeCompare(b.name)));
 }
 
-export function total(orders: StatOrder[]): Sum {
+const compare = (a: bigint, b: bigint) => (a > b ? 1 : a < b ? -1 : 0);
+
+export function total(orders: StatOrder[], expenses: StatExpense[]): Sum {
   const s = zero();
   for (const o of orders) add(s, o);
+  for (const e of expenses) s.expenses += e.amount;
   return s;
 }
 
-export const sumJson = (s: Sum) => ({ orders: s.orders, approved: yuan(s.approved), paid: yuan(s.paid), refund: yuan(s.refund), unreceived: yuan(s.unreceived) });
+export const sumJson = (s: Sum) => ({ orders: s.orders, approved: yuan(s.approved), paid: yuan(s.paid), refund: yuan(s.refund), unreceived: yuan(s.unreceived), expenses: yuan(s.expenses) });
 
 export function rangeText(r: Range): string {
   if (!r.from && !r.to) return '全部时间';
@@ -155,7 +201,7 @@ const MONEY = '#,##0.00';
 /** Excel 里的金额是给人看和求和的，换成元；系统里仍然按分存 */
 const money = (fen: bigint) => Number(fen) / 100;
 
-export async function buildReport(orders: StatOrder[], range: Range): Promise<Buffer> {
+export async function buildReport(orders: StatOrder[], expenses: StatExpense[], range: Range): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   const SUMS = [
     { header: '单数', key: 'orders', width: 8 },
@@ -164,14 +210,15 @@ export async function buildReport(orders: StatOrder[], range: Range): Promise<Bu
     { header: '退款', key: 'refund', width: 14 },
     { header: '已付款未到货', key: 'unreceived', width: 16 },
   ];
-  const values = (s: Sum) => ({ orders: s.orders, approved: money(s.approved), paid: money(s.paid), refund: money(s.refund), unreceived: money(s.unreceived) });
+  const FEE = { header: '费用', key: 'expenses', width: 14 };
+  const values = (s: Sum) => ({ orders: s.orders, approved: money(s.approved), paid: money(s.paid), refund: money(s.refund), unreceived: money(s.unreceived), expenses: money(s.expenses) });
   const finish = (ws: ExcelJS.Worksheet, sum: Record<string, unknown>) => {
     ws.getRow(1).font = { bold: true };
     ws.getRow(1).eachCell((c) => (c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE6F4FF' } }));
     ws.addRow(sum).font = { bold: true };
-    for (const k of ['approved', 'paid', 'refund', 'unreceived']) ws.getColumn(k).numFmt = MONEY;
+    for (const k of ['approved', 'paid', 'refund', 'unreceived', 'expenses', 'fee']) if (ws.columns.some((c) => c.key === k)) ws.getColumn(k).numFmt = MONEY;
   };
-  const all = total(orders);
+  const all = total(orders, expenses);
 
   const about = wb.addWorksheet('说明');
   about.columns = [{ width: 18 }, { width: 80 }];
@@ -182,6 +229,7 @@ export async function buildReport(orders: StatOrder[], range: Range): Promise<Bu
     ['按什么日期算', '按审批通过的日期。后面的付款、退款、未到货，都是这些单到导出时为止的情况。'],
     ['批准金额', '含运费，已经减掉优惠。撤回修改和作废的单不算。'],
     ['已付款未到货', '还没到的数量 × 单价，减掉优惠，不含运费。'],
+    ['费用', '预支、垫付、应酬实际付出去的钱，按付款日期算，退回来的已经减掉。没有算在"已付款"里，也不分供应商。预支、应酬还没报销的，按付出去的钱算。'],
     ['历史价格', '用 Excel 导入的历史价格不算在里面，这里只有在系统里批准的采购单。'],
   ])
     about.addRow(line);
@@ -192,8 +240,8 @@ export async function buildReport(orders: StatOrder[], range: Range): Promise<Bu
     ['supplier', '按供应商', '供应商', 36],
   ] as const) {
     const ws = wb.addWorksheet(sheet, { views: [{ state: 'frozen', ySplit: 1 }] });
-    ws.columns = [{ header: title, key: 'name', width }, ...SUMS];
-    for (const g of groupBy(orders, by)) ws.addRow({ name: g.name, ...values(g) });
+    ws.columns = [{ header: title, key: 'name', width }, ...SUMS, ...(by === 'supplier' ? [] : [FEE])];
+    for (const g of groupBy(orders, expenses, by)) ws.addRow({ name: g.name, ...values(g) });
     finish(ws, { name: '合计', ...values(all) });
   }
 
@@ -228,8 +276,22 @@ export async function buildReport(orders: StatOrder[], range: Range): Promise<Bu
       unreceived: money(o.unreceived),
     });
   }
-  const { orders: _, ...sums } = values(all);
+  const { orders: _, expenses: __, ...sums } = values(all);
   finish(ws, { no: '合计', ...sums });
+
+  const fee = wb.addWorksheet('费用明细', { views: [{ state: 'frozen', ySplit: 1 }] });
+  fee.columns = [
+    { header: '单号', key: 'no', width: 17 },
+    { header: '付款日期', key: 'date', width: 12 },
+    { header: '种类', key: 'type', width: 8 },
+    { header: '项目', key: 'project', width: 28 },
+    { header: '事由', key: 'reason', width: 40 },
+    { header: '申请人', key: 'creator', width: 10 },
+    { header: '付款或退回', key: 'kind', width: 12 },
+    { header: '金额', key: 'fee', width: 14 },
+  ];
+  for (const e of expenses) fee.addRow({ no: e.docNo, date: e.paidOn, type: e.type, project: e.project, reason: e.reason, creator: e.creator, kind: e.kind, fee: money(e.amount) });
+  finish(fee, { no: '合计', fee: money(all.expenses) });
   return Buffer.from((await wb.xlsx.writeBuffer()) as ArrayBuffer);
 }
 

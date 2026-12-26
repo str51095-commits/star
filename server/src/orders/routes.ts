@@ -19,10 +19,12 @@ import { APPROVED_STATUSES } from '../materials/prices.js';
 import type { Conn } from '../materials/service.js';
 import { notifyOrder } from '../notify/messages.js';
 import { paymentOf } from '../payments/service.js';
+import { listUsage, purchaseNote } from '../projects/list.js';
 import { EXCEPTION_LABELS, hasOpenException, isAwaiting, overdueDays, receivingOf } from '../receiving/service.js';
 import { qtyText, qty, stockOf } from '../stock/service.js';
 import { SUPPLIER_STATUS_LABELS } from '../suppliers/service.js';
 import {
+  canSeePapers,
   assertSupplierUsable,
   canView,
   canViewAll,
@@ -465,8 +467,11 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
       .limit(200)
       .execute();
     const items = [];
+    const usages = new Map(await Promise.all([...new Set(rows.map((o) => o.project_id!))].map(async (id) => [id, await listUsage(db, id)] as const)));
     for (const o of rows) {
-      const flags = flagsOf(o, o.supplier_status, await pendingLines(db, o));
+      const lines = await pendingLines(db, o);
+      const flags = flagsOf(o, o.supplier_status, lines);
+      const usage = usages.get(o.project_id!);
       const can = permissions(auth, o);
       items.push({
         id: o.id,
@@ -479,6 +484,8 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
         total: yuan(o.total),
         submittedAt: o.submitted_at,
         flags,
+        /** 有材料买得比项目清单多 */
+        overList: !!usage && lines.some((l) => purchaseNote(usage, l.item).over !== null),
         batch: can.approve && !needsSingle(flags),
       });
     }
@@ -771,6 +778,8 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
     const live = editing || o.status === 'pending' ? await compareMap(db, editing ? r.materials.map((m) => m.id) : saved.map((i) => i.material_id)) : null;
     // 还没付款的，让填单的人和总经理看到仓库还有多少
     const stock = editing || ['pending', 'to_pay'].includes(o.status) ? await stockOf(db, editing ? r.materials.map((m) => m.id) : saved.map((i) => i.material_id)) : null;
+    // 待审批的：和项目的用料清单比一下，买多了标出来
+    const usage = o.status === 'pending' && o.project_id ? await listUsage(db, o.project_id) : null;
     const items = editing
       ? r.content.items.map((i, n) => {
           const m = r.materials[n]!;
@@ -787,6 +796,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
             amount: line.amount === null ? null : yuan(line.amount),
             compare: live!.get(m.id) ?? null,
             stock: stock!(m.id),
+            list: null,
           };
         })
       : saved.map((i) => ({
@@ -805,6 +815,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
               ? { last: trimDecimal(i.last_price, 2), lastDate: i.last_date, lastSupplier: i.last_supplier ?? '' }
               : null,
           stock: stock ? stock(i.material_id) : null,
+          list: usage && purchaseNote(usage, i),
         }));
     const people = new Map(
       (
@@ -873,7 +884,8 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
       })),
       flags: flagsOf(o, r.supplier?.status, items),
       content: can.edit ? { ...r.content, items: r.content.items.map((i, n) => ({ ...i, unitKey: unitKeyOf(r.materials[n]!) })) } : null,
-      files: files.map((f) => ({ id: f.id, name: f.file_name, mime: f.mime, size: f.size })),
+      /** 合同上印着收款账号，仓管和项目经理是空的 */
+      files: canSeePapers(auth, o) ? files.map((f) => ({ id: f.id, name: f.file_name, mime: f.mime, size: f.size })) : null,
       filesEnabled: storage !== null,
       payment,
       receiving,

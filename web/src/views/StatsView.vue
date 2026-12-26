@@ -80,9 +80,11 @@ watch([range, by, from, to], () => {
 const rows = computed<StatsRow[]>(() => data.value?.[by.value] ?? []);
 const max = computed(() => Math.max(1, ...rows.value.map((r) => Number(r.approved))));
 const width = (r: StatsRow) => `${(Number(r.approved) / max.value) * 100}%`;
+/** 费用不分供应商 */
+const COLS = computed(() => (['paid', 'unreceived', 'refund', ...(by.value === 'supplier' ? [] : ['expenses'])] as Array<'paid' | 'unreceived' | 'refund' | 'expenses'>));
 const zero = (v: string) => v === '0.00';
 /** 手机上的第二行，是 0 的不写 */
-const parts = (r: StatsRow) => [`${r.orders} 单`, `已付款 ${comma(r.paid)}`, !zero(r.unreceived) && `未到货 ${comma(r.unreceived)}`, !zero(r.refund) && `退款 ${comma(r.refund)}`].filter(Boolean) as string[];
+const parts = (r: StatsRow) => [r.orders && `${r.orders} 单`, r.orders && `已付款 ${comma(r.paid)}`, !zero(r.unreceived) && `未到货 ${comma(r.unreceived)}`, !zero(r.refund) && `退款 ${comma(r.refund)}`, by.value !== 'supplier' && !zero(r.expenses) && `费用 ${comma(r.expenses)}`].filter(Boolean) as string[];
 
 // ---- 屏幕宽的显示成表格 ----
 const mq = window.matchMedia('(min-width: 640px)');
@@ -95,7 +97,7 @@ onBeforeUnmount(() => mq.removeEventListener('change', onWide));
 <template>
   <div class="page">
     <PageHeader title="统计报表" back="/">
-      <template v-if="wide && data?.total.orders" #right><a :href="`/api/stats/export?${qs}`" download class="nav-link">导出 Excel</a></template>
+      <template v-if="wide && data?.month.length" #right><a :href="`/api/stats/export?${qs}`" download class="nav-link">导出 Excel</a></template>
     </PageHeader>
     <div class="chips">
       <button v-for="r in RANGES" :key="r.key" type="button" class="chip" :class="{ on: range === r.key }" @click="range = r.key">{{ r.label }}</button>
@@ -125,13 +127,17 @@ onBeforeUnmount(() => mq.removeEventListener('change', onWide));
             <dt>退款</dt>
             <dd>{{ comma(data.total.refund) }}</dd>
           </div>
+          <div>
+            <dt>费用（另算）</dt>
+            <dd>{{ comma(data.total.expenses) }}</dd>
+          </div>
         </dl>
       </div>
 
       <van-tabs v-model:active="by">
         <van-tab v-for="t in TABS" :key="t.name" :title="t.title" :name="t.name" />
       </van-tabs>
-      <van-empty v-if="!rows.length" description="这段时间没有批准的采购单" />
+      <van-empty v-if="!rows.length" description="这段时间没有批准的采购单，也没有付过费用" />
       <div v-else-if="wide" class="card table">
         <table>
           <thead>
@@ -142,6 +148,7 @@ onBeforeUnmount(() => mq.removeEventListener('change', onWide));
               <th>已付款</th>
               <th>已付款未到货</th>
               <th>退款</th>
+              <th v-if="by !== 'supplier'">费用</th>
             </tr>
           </thead>
           <tbody>
@@ -155,7 +162,7 @@ onBeforeUnmount(() => mq.removeEventListener('change', onWide));
               <td>
                 <b>{{ comma(r.approved) }}</b>
               </td>
-              <td v-for="k in ['paid', 'unreceived', 'refund'] as const" :key="k" :class="{ zero: zero(r[k]) }">{{ comma(r[k]) }}</td>
+              <td v-for="k in COLS" :key="k" :class="{ zero: zero(r[k]) }">{{ comma(r[k]) }}</td>
             </tr>
           </tbody>
         </table>
@@ -172,7 +179,7 @@ onBeforeUnmount(() => mq.removeEventListener('change', onWide));
       </div>
 
       <div class="hint">
-        按审批通过的日期算在哪个月；付款、未到货和退款是这些单到现在为止的情况。批准金额含运费，已减优惠。作废的单和 Excel 导入的历史价格不算。
+        按审批通过的日期算在哪个月；付款、未到货和退款是这些单到现在为止的情况。批准金额含运费，已减优惠。作废的单和 Excel 导入的历史价格不算。<br />费用是预支、垫付、应酬实际付出去的钱，按付款日期算，退回来的已经减掉；没有算在"已付款"里，也不分供应商。
         <template v-if="!wide"><br />要导出 Excel，请在电脑上打开这个页面。</template>
       </div>
     </div>

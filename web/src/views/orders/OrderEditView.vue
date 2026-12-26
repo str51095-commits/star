@@ -238,7 +238,20 @@ async function openNew() {
   } catch (err) {
     if (!local) throw err;
   }
-  if (local) {
+  // 从项目的用料清单勾选过来的
+  const want = Number(route.query.project) || 0;
+  const lines = (want && Array.isArray(history.state?.lines) ? history.state.lines : []) as Array<MaterialInfo & { quantity: string }>;
+  let resume = local !== null;
+  if (local && lines.length) {
+    try {
+      await showConfirmDialog({ title: '上次有一张没填完', message: '上次没网时填的采购单还在这台手机上，没传上去。先填哪一张？', confirmButtonText: '填清单选的', cancelButtonText: '填上次的' });
+      resume = false;
+      clearLocal(userId, null);
+    } catch {
+      // 接着填上次的
+    }
+  }
+  if (local && resume) {
     showToast('接着上次没填完的填');
     useLocal(local);
     return;
@@ -251,7 +264,6 @@ async function openNew() {
     filling = false;
   }
   // 从项目页面点过来的，用那个项目
-  const want = Number(route.query.project) || 0;
   if (want && want !== c.projectId) {
     const w = (await api.get<{ items: Project[] }>('/projects')).items.find((x) => x.id === want);
     if (w) {
@@ -259,6 +271,12 @@ async function openNew() {
       c.projectId = w.id;
     }
   }
+  filling = true;
+  for (const { quantity, ...m } of lines) {
+    materials.set(m.id, m);
+    c.items.push({ materialId: m.id, unitPrice: '', quantity, unitKey: unitKey(m) });
+  }
+  filling = false;
 }
 
 async function openSaved(id: number) {
@@ -290,7 +308,7 @@ async function openSaved(id: number) {
   status.value = d.order.status;
   creator.value = d.order.creator;
   rejectReason.value = d.order.rejectReason;
-  files.value = d.files;
+  files.value = d.files ?? [];
   filesEnabled.value = d.filesEnabled;
   let keep = local !== null && local.rev === d.order.rev;
   if (local && !keep && !sameContent(local.content, d.content)) {

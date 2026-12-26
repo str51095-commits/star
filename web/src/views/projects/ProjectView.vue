@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showConfirmDialog, showToast } from 'vant';
 import PageHeader from '../../components/PageHeader.vue';
-import { api, errorMessage } from '../../api';
+import { api, ApiError, errorMessage } from '../../api';
 import { fmtRelative, fmtTime, orderTag, requestTag } from '../../format';
 import { comma, fromScaled, toScaled } from '../../money';
 import { usePagedList } from '../../paged';
@@ -48,6 +48,7 @@ const enough = (i: ListItem) => i.state === 'done' || i.state === 'over';
 const FILTERS = [
   { key: 'all', label: '全部', test: () => true },
   { key: 'todo', label: '没领够', test: (i: ListItem) => !enough(i) },
+  { key: 'short', label: '没买够', test: (i: ListItem) => i.short !== '0' },
   { key: 'done', label: '已领用', test: enough },
   { key: 'over', label: '超出清单', test: (i: ListItem) => i.state === 'over' },
 ];
@@ -68,13 +69,27 @@ const groups = computed(() => {
 });
 
 const picked = reactive(new Set<number>());
-const canPick = (i: ListItem) => !!d.value?.can.issue && i.stock !== '0';
+const chosen = computed(() => items.value.filter((i) => picked.has(i.seq)));
+/** 选中的里面仓库有货的，才能领 */
+const inStock = computed(() => chosen.value.filter((i) => i.stock !== '0').length);
+const allOn = computed(() => shown.value.length > 0 && shown.value.every((i) => picked.has(i.seq)));
+function toggleAll() {
+  const on = allOn.value;
+  for (const i of shown.value) if (on) picked.delete(i.seq);
+    else picked.add(i.seq);
+}
+/** 还差的，仓库里现有的就够领 */
+const stockEnough = (i: ListItem) => i.short !== '0' && toScaled(i.stock, 3)! >= toScaled(i.short, 3)!;
+/** 买了多少、差多少，一句话说清楚 */
+function bought(i: ListItem): string {
+  if (i.bought === null) return '和下面的同一种物资合在一起算';
+  const parts = [i.bought === '0' ? '还没买' : `已买 ${comma(i.bought)} ${i.unit}`];
+  if (i.coming !== '0') parts.push(i.coming === i.bought ? '都没到' : `${comma(i.coming)} 没到`);
+  if (i.short === '0') return i.bought === '0' ? '够了，不用买' : parts.join('，');
+  return [...parts, `还差 ${comma(i.short)}`, ...(stockEnough(i) ? ['仓库的够领'] : [])].join('，');
+}
 function toggle(i: ListItem) {
   if (!d.value?.can.issue) return;
-  if (i.stock === '0') {
-    showToast('仓库里没有这种，要先采购');
-    return;
-  }
   if (picked.has(i.seq)) picked.delete(i.seq);
   else picked.add(i.seq);
 }
@@ -82,7 +97,7 @@ function goIssue() {
   // 合并过的物资可能在清单里占两行，领用时算一种
   const lines = new Map<number, { id: number; name: string; spec: string; unit: string; stock: string; list: { need: string; issued: string } }>();
   for (const i of items.value) {
-    if (!picked.has(i.seq) || lines.has(i.materialId)) continue;
+    if (!picked.has(i.seq) || i.stock === '0' || lines.has(i.materialId)) continue;
     const same = items.value.filter((x) => x.materialId === i.materialId);
     const sum = (f: (x: ListItem) => bigint) => fromScaled(same.reduce((a, x) => a + f(x), 0n), 3);
     lines.set(i.materialId, { id: i.materialId, name: i.name, spec: i.spec, unit: i.unit, stock: i.stock, list: { need: sum((x) => toScaled(x.quantity, 3)!), issued: sum((x) => toScaled(x.issued, 3)! + toScaled(x.pending, 3)!) } });
@@ -91,7 +106,24 @@ function goIssue() {
     showToast('一张领用单最多 50 种，请分两次领');
     return;
   }
+  const none = chosen.value.length - inStock.value;
+  if (none) showToast({ message: `有 ${none} 种仓库没有，没带过去`, duration: 3000 });
   void router.push({ path: '/stock/new', query: { type: 'issue', project: id }, state: { lines: [...lines.values()] } });
+}
+/** 选中的直接开采购单，数量先填上还差的 */
+function goBuy() {
+  const lines = new Map<number, { id: number; name: string; spec: string; priceUnit: string; stockUnit: string; unitsPerStock: string; quantity: string }>();
+  for (const i of chosen.value) {
+    if (lines.has(i.materialId)) continue;
+    // 同一种物资占两行的，差多少记在最后一行。单位改过的没法直接用，留空让人填
+    const short = items.value.find((x) => x.materialId === i.materialId && x.bought !== null && x.unit === i.buy.stockUnit)?.short ?? '0';
+    lines.set(i.materialId, { id: i.materialId, ...i.buy, quantity: short === '0' ? '' : short });
+  }
+  if (lines.size > 50) {
+    showToast('一张采购单最多 50 种，请分两次买');
+    return;
+  }
+  void router.push({ path: '/order/new', query: { project: id }, state: { lines: [...lines.values()] } });
 }
 
 // ---------- 项目经理、结束 ----------
@@ -150,8 +182,19 @@ async function toggleEnd() {
       return;
     }
   }
+  const send = (confirmed = false) => api.post(`/projects/${id}/${ending ? 'end' : 'reopen'}`, { confirmed });
   try {
-    await api.post(`/projects/${id}/${ending ? 'end' : 'reopen'}`);
+    try {
+      await send();
+    } catch (err) {
+      if (!(err instanceof ApiError) || typeof err.data.unfinished !== 'string') throw err;
+      try {
+        await showConfirmDialog({ title: '还有没办完的', message: `${err.data.unfinished}。结束以后这些单还能接着办，但不能再给这个项目新采购、新领用。`, confirmButtonText: '还是结束', cancelButtonText: '先不结束' });
+      } catch {
+        return;
+      }
+      await send(true);
+    }
     picked.clear();
     await load();
   } catch (err) {
@@ -190,6 +233,13 @@ async function toggleEnd() {
           <dd>{{ comma(d.spending.approved) }}</dd>
         </dl>
       </div>
+      <div v-if="d.spending && !d.project.isStock" class="card">
+        <div class="line used">
+          <span>用掉的材料大约值</span>
+          <b>{{ comma(d.spending.used) }} 元</b>
+        </div>
+        <div class="muted small">领走的和直接送到现场的数量 × 平均买价，从仓库备货领的也算。和上面付出去的钱是两回事，不要加在一起。<template v-if="d.spending.unpriced">有 {{ d.spending.unpriced }} 种没有买价，没算进去。</template></div>
+      </div>
 
       <van-tabs v-model:active="tab" class="tabs">
         <van-tab title="用料清单" name="list" />
@@ -207,12 +257,16 @@ async function toggleEnd() {
           <div class="chips">
             <button v-for="f in FILTERS" :key="f.key" type="button" class="chip" :class="{ on: filter === f.key }" @click="filter = f.key">{{ f.label }} {{ items.filter(f.test).length }}</button>
           </div>
+          <div v-if="d.can.issue && shown.length" class="line about">
+            <span class="muted">{{ picked.size ? `已选 ${picked.size} 种` : '勾选后采购或领用' }}</span>
+            <button type="button" class="nav-link plain" @click="toggleAll">{{ allOn ? '全不选' : `全选这 ${shown.length} 种` }}</button>
+          </div>
           <template v-for="(g, n) in groups" :key="n">
             <div class="section-title">{{ g.name || '材料' }}</div>
             <van-cell-group inset>
-              <van-cell v-for="i in g.items" :key="i.seq" :clickable="canPick(i)" center class="item" @click="toggle(i)">
+              <van-cell v-for="i in g.items" :key="i.seq" :clickable="d.can.issue" center class="item" @click="toggle(i)">
                 <template v-if="d.can.issue" #icon>
-                  <van-checkbox :model-value="picked.has(i.seq)" :disabled="!canPick(i)" class="box" :aria-label="`领用 ${i.name}`" />
+                  <van-checkbox :model-value="picked.has(i.seq)" class="box" :aria-label="`选中 ${i.name}`" />
                 </template>
                 <template #title>
                   <div class="name">{{ i.name }}</div>
@@ -222,13 +276,14 @@ async function toggleEnd() {
                     <van-tag v-else-if="i.state === 'over'" type="danger" size="medium">超出清单 {{ comma(i.over!) }} {{ i.unit }}</van-tag>
                     <span :class="{ got: i.state === 'partial' }">{{ i.state === 'none' ? '未领' : '已领' }} {{ i.state === 'none' ? '' : `${comma(i.issued)} / ` }}{{ comma(i.quantity) }} {{ i.unit }}</span>
                   </div>
+                  <div class="small buy" :class="{ lack: i.short !== '0' && !stockEnough(i) }">{{ bought(i) }}<van-tag v-if="i.overBought" type="danger" plain size="medium">比清单多买 {{ comma(i.overBought) }}</van-tag></div>
                   <div class="muted small">仓库{{ i.stock === '0' ? '没有' : `有 ${comma(i.stock)} ${i.unit}` }}{{ i.pending !== '0' ? `，${comma(i.pending)} ${i.unit}等仓管确认` : '' }}</div>
                 </template>
               </van-cell>
             </van-cell-group>
           </template>
           <van-empty v-if="!shown.length" image-size="80" description="没有" />
-          <div v-if="d.can.issue" class="hint">勾选要领的材料，再填数量。灰色的是仓库里没有的，要先采购。直接送到现场的，验收后也算已领。</div>
+          <div v-if="d.can.issue" class="hint">勾选材料后，可以直接采购或者领用。采购时数量先填好还差的，可以改。等审批的也算已买；直接送到现场的，验收后算已领。</div>
         </template>
         <template v-else>
           <van-empty description="还没有用料清单" />
@@ -293,8 +348,9 @@ async function toggleEnd() {
       </template>
 
       <div v-if="picked.size && tab === 'list'" class="bottom-bar">
-        <van-button round plain @click="picked.clear()">取消</van-button>
-        <van-button round type="primary" @click="goIssue">领用选中的 {{ picked.size }} 种</van-button>
+        <button type="button" class="nav-link plain" @click="picked.clear()">取消</button>
+        <van-button round plain type="primary" :disabled="!inStock" @click="goIssue">领用 {{ inStock }} 种</van-button>
+        <van-button round type="primary" @click="goBuy">采购 {{ picked.size }} 种</van-button>
       </div>
     </template>
     <van-dialog v-model:show="renameOpen" title="改项目名称" show-cancel-button confirm-button-text="保存" :before-close="beforeRename">
@@ -390,6 +446,22 @@ async function toggleEnd() {
 }
 .small {
   font-size: 13px;
+}
+.used {
+  margin-bottom: 6px;
+  font-size: 16px;
+}
+.used b {
+  flex: none;
+}
+.buy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.lack {
+  color: #b45309;
 }
 .row {
   display: block;

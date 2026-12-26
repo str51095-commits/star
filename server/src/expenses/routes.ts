@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { sql, type Selectable, type Transaction } from 'kysely';
 import { z } from 'zod';
-import { hasRole, requireUser } from '../auth/guards.js';
+import { hasRole, owns, requireUser } from '../auth/guards.js';
 import type { AuthInfo } from '../auth/session.js';
 import type { DB } from '../db/index.js';
 import type { Database, ExpensePaymentKind, ExpenseStatus, ExpensesTable } from '../db/schema.js';
@@ -82,7 +82,7 @@ export async function expenseRoutes(app: FastifyInstance, opts: { db: DB; storag
     if (!e || !canViewExpense(auth, e)) throw notFound('找不到这张单');
     if (!expenseCan(auth, e)[what]) {
       const role = { approve: hasRole(auth, 'gm'), pay: hasRole(auth, 'finance'), voidPayment: hasRole(auth, 'finance'), receipts: hasRole(auth, 'finance'), void: e.created_by === auth.userId || hasRole(auth, 'gm') };
-      if (!(what in role ? role[what as keyof typeof role] : e.created_by === auth.userId)) throw forbidden();
+      if (!(what in role ? role[what as keyof typeof role] : what === 'edit' ? e.created_by === auth.userId : owns(auth, e.created_by))) throw forbidden();
       throw conflict(`这张单现在是"${statusLabel(e)}"，不能这样操作，请刷新后再看`);
     }
     if (v !== undefined && v !== e.version) throw conflict('这张单刚刚改过，请刷新后再看');

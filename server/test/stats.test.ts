@@ -89,7 +89,7 @@ describe('统计', () => {
   let o1 = 0, o2 = 0, o3 = 0;
 
   it('没有数据时全是 0；总经理、管理员和财务能看和导出，采购员不能', async () => {
-    expect(await stats()).toEqual({ total: { orders: 0, approved: '0.00', paid: '0.00', refund: '0.00', unreceived: '0.00' }, month: [], project: [], supplier: [] });
+    expect(await stats()).toEqual({ total: { orders: 0, approved: '0.00', paid: '0.00', refund: '0.00', unreceived: '0.00', expenses: '0.00' }, month: [], project: [], supplier: [] });
     for (const c of [gm, admin, finance]) for (const u of ['', '/export']) expect((await c.get(`/api/stats${u}`)).statusCode).toBe(200);
     for (const c of [staff, warehouse, buyer]) for (const u of ['', '/export']) expect((await c.get(`/api/stats${u}`)).statusCode).toBe(403);
     expect((await new Client(ctx.app).get('/api/stats')).statusCode).toBe(401);
@@ -118,7 +118,7 @@ describe('统计', () => {
 
     const r = await stats();
     // o1 还没到：不合格的 10 要先定怎么处理，剩 60 没到，60×10×90% = 540
-    expect(r.total).toEqual({ orders: 3, approved: '3550.00', paid: '1550.00', refund: '0.00', unreceived: '1140.00' });
+    expect(r.total).toEqual({ orders: 3, approved: '3550.00', paid: '1550.00', refund: '0.00', unreceived: '1140.00', expenses: '0.00' });
     expect(r.project.map((x: any) => [x.name, x.orders, x.approved, x.paid, x.unreceived])).toEqual([
       ['B 车棚', 2, '2600.00', '600.00', '600.00'],
       ['A 厂房', 1, '950.00', '950.00', '540.00'],
@@ -172,10 +172,10 @@ describe('统计', () => {
     expect(decodeURIComponent(String(res.headers['content-disposition']))).toContain('采购统计 2025-01 到 2025-12.xlsx');
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(res.rawPayload as any);
-    expect(wb.worksheets.map((w) => w.name)).toEqual(['说明', '按月份', '按项目', '按供应商', '采购单明细']);
+    expect(wb.worksheets.map((w) => w.name)).toEqual(['说明', '按月份', '按项目', '按供应商', '采购单明细', '费用明细']);
     for (const name of ['按月份', '按项目', '按供应商']) {
       const ws = wb.getWorksheet(name)!;
-      expect((ws.lastRow!.values as any[]).slice(1)).toEqual(['合计', 2, 2950, 950, 0, 540]);
+      expect((ws.lastRow!.values as any[]).slice(1)).toEqual(['合计', 2, 2950, 950, 0, 540, ...(name === '按供应商' ? [] : [0])]);
     }
     const ws = wb.getWorksheet('采购单明细')!;
     expect(ws.rowCount).toBe(4);
@@ -184,6 +184,45 @@ describe('统计', () => {
     expect(row.slice(1, 4)).toEqual(['2025-02-01', 'A 厂房', NAME1]);
     expect(row.slice(7)).toEqual([950, today, 950, 0, 540]);
     expect((ws.lastRow!.values as any[])[8]).toBe(2950);
+  });
+});
+
+describe('费用也算进统计', () => {
+  it('按付款日期和项目单独一列，退回的减掉，登记作废的不算；不算进已付款和供应商', async () => {
+    const before = await stats();
+    const make = async (projectId: number | null, type: string, amount: string) => {
+      const id = (await staff.post('/api/expenses', { clientKey: `stats-fee-key-${++seq}`, type, projectId, reason: '买扎带', occurredOn: type === 'dining' ? today : null, amount })).json().id;
+      expect((await gm.post(`/api/expenses/${id}/approve`, { version: 1 })).statusCode).toBe(200);
+      return id as number;
+    };
+    const pay = async (id: number, paidOn: string, version = 2) => expect((await finance.post(`/api/expenses/${id}/pay`, { version, paidOn })).statusCode).toBe(200);
+    const a = await make(pa, 'advance', '1000');
+    await pay(a, today);
+    await staff.upload(`/api/expenses/${a}/files?name=a.pdf`, Buffer.from('%PDF-1.4 receipt'));
+    await staff.post(`/api/expenses/${a}/settle`, { version: 3, amount: '700' });
+    await gm.post(`/api/expenses/${a}/approve`, { version: 4 });
+    const back = await finance.post(`/api/expenses/${a}/pay`, { version: 5, paidOn: today });
+    expect(back.statusCode).toBe(200);
+    const b = await make(null, 'advance', '200');
+    await pay(b, today);
+
+    const r = await stats();
+    expect(r.total).toEqual({ ...before.total, expenses: '900.00' });
+    expect(r.supplier).toEqual(before.supplier);
+    expect(r.project.find((p: any) => p.key === String(pa)).expenses).toBe('700.00');
+    expect(r.project.at(-1)).toMatchObject({ key: 'none', name: '没选项目', orders: 0, approved: '0.00', expenses: '200.00' });
+    expect(r.month.find((m: any) => m.key === today.slice(0, 7)).expenses).toBe('900.00');
+    expect((await stats('?to=2025-12')).total.expenses).toBe('0.00');
+
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await gm.get('/api/stats/export')).rawPayload as any);
+    for (const name of ['按月份', '按项目']) expect((wb.getWorksheet(name)!.lastRow!.values as any[]).at(-1)).toBe(900);
+    const fee = wb.getWorksheet('费用明细')!;
+    expect(fee.rowCount).toBe(5);
+    expect((fee.lastRow!.values as any[]).at(-1)).toBe(900);
+
+    expect((await finance.post(`/api/expenses/${b}/payment/void`, { version: 3, reason: '登记错了' })).statusCode).toBe(200);
+    expect((await stats()).total.expenses).toBe('700.00');
   });
 });
 

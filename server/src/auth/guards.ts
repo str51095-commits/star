@@ -30,3 +30,6 @@ export function requireRole(req: FastifyRequest, ...roles: Role[]): AuthInfo {
   if (!hasRole(auth, ...roles)) throw forbidden();
   return auth;
 }
+
+/** 是不是该我办的：自己提交的，或者提交人已经停用、由总经理和管理员接手 */
+export const owns = (auth: AuthInfo, userId: number) => userId === auth.userId || auth.takeover.includes(userId);

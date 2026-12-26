@@ -112,7 +112,10 @@ const reasonDialog = ref<{ show: boolean; kind: 'reject' | 'disable'; text: stri
   kind: 'reject',
   text: '',
 });
-function askReason(kind: 'reject' | 'disable') {
+async function askReason(kind: 'reject' | 'disable') {
+  // 停用前看最新的没办完的事
+  if (kind === 'disable') await load();
+  if (error.value) return;
   reasonDialog.value = { show: true, kind, text: '' };
 }
 async function onReasonConfirm(action: string) {
@@ -120,6 +123,8 @@ async function onReasonConfirm(action: string) {
   const { kind, text } = reasonDialog.value;
   const msg = kind === 'reject' ? '已拒绝' : '已停用，他的所有登录都已退出';
   await run(() => api.post(`/admin/users/${id}/${kind}`, { reason: text.trim() || undefined }), msg);
+  // 没办完的事列在最上面
+  if (kind === 'disable') window.scrollTo(0, 0);
   return true;
 }
 
@@ -186,6 +191,14 @@ async function copyTempPw() {
           <div v-if="u.status === 'disabled'">停用时间：{{ fmtTime(u.disabledAt) }}；原因：{{ u.disableReason || '没填' }}</div>
         </div>
       </div>
+
+      <template v-if="u.status === 'disabled' && data!.unfinished.length">
+        <div class="section-title">他没办完的事（{{ data!.unfinished.length }} 件）</div>
+        <van-cell-group inset>
+          <van-cell v-for="x in data!.unfinished" :key="x.link" :title="x.title" :label="x.detail" is-link :to="x.link" />
+        </van-cell-group>
+        <div class="hint">点进去接着办。总经理和管理员可以代他验收、传发票、报销、修改或作废。</div>
+      </template>
 
       <div class="section-title">角色（可以多选）</div>
       <van-cell-group inset>
@@ -263,6 +276,13 @@ async function copyTempPw() {
         <div class="muted small">
           {{ reasonDialog.kind === 'reject' ? '拒绝后他不能登录。以后需要的话还可以改为通过。' : '停用后他马上被退出，不能再登录；他提交过的单据都保留。以后可以恢复。' }}
         </div>
+        <div v-if="reasonDialog.kind === 'disable' && data?.unfinished.length" class="left">
+          <b>他还有 {{ data.unfinished.length }} 件事没办完：</b>
+          <ul>
+            <li v-for="x in data.unfinished" :key="x.link">{{ x.title }}<div class="muted small">{{ x.detail }}</div></li>
+          </ul>
+        </div>
+        <div v-if="reasonDialog.kind === 'disable' && data?.unfinished.length" class="muted small">停用后，这些会出现在总经理和管理员的待办里，由你们接着办。</div>
         <van-field v-model="reasonDialog.text" placeholder="原因（可以不填）" maxlength="200" class="reason" />
       </div>
     </van-dialog>
@@ -306,6 +326,21 @@ async function copyTempPw() {
   font-size: 13px;
   color: var(--xh-text-3);
   line-height: 1.8;
+}
+.left {
+  width: 100%;
+  max-height: 34vh;
+  overflow-y: auto;
+  font-size: 15px;
+}
+.left ul {
+  margin: 6px 0 8px;
+  padding-left: 18px;
+  line-height: 1.5;
+  word-break: break-all;
+}
+.left li + li {
+  margin-top: 6px;
 }
 .dialog-body {
   padding: 12px 20px 16px;

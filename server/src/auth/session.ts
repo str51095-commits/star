@@ -17,6 +17,8 @@ export interface AuthInfo {
   roles: Role[];
   /** 我当项目经理的项目；没有项目经理岗位的是空的 */
   managed: number[];
+  /** 已经停用的员工：他们没办完的事由总经理和管理员接手；其他人是空的 */
+  takeover: number[];
   mustChangePassword: boolean;
 }
 
@@ -99,6 +101,7 @@ export async function loadAuth(db: Kysely<Database>, token: string | undefined):
   }
   const roles = await activeRoles(db, row.user_id);
   const managed = roles.includes('pm') ? await db.selectFrom('projects').select('id').where('manager_id', '=', row.user_id).execute() : [];
+  const gone = roles.includes('gm') || roles.includes('admin') ? await db.selectFrom('users').select('id').where('status', '=', 'disabled').execute() : [];
   return {
     userId: row.user_id,
     sessionId: row.session_id,
@@ -106,6 +109,7 @@ export async function loadAuth(db: Kysely<Database>, token: string | undefined):
     phone: row.phone,
     roles,
     managed: managed.map((p) => p.id),
+    takeover: gone.map((u) => u.id),
     mustChangePassword: row.must_change_password === 1,
   };
 }

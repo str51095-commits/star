@@ -1,6 +1,6 @@
 import { sql, type Selectable, type Transaction } from 'kysely';
 import { z } from 'zod';
-import { hasRole } from '../auth/guards.js';
+import { hasRole, owns } from '../auth/guards.js';
 import type { AuthInfo } from '../auth/session.js';
 import type { Database, OrderContent, OrderStatus, PurchaseOrdersTable, SupplierStatus } from '../db/schema.js';
 import { todayCN } from '../lib/dates.js';
@@ -58,27 +58,32 @@ export function canView(auth: AuthInfo, o: OrderHead): boolean {
   return hasRole(auth, 'warehouse') && WAREHOUSE_STATUSES.includes(o.status);
 }
 
+/** 合同、报价单、发票上印着收款账号：仓管和项目经理不能看，除非是自己提交的单 */
+export const canSeePapers = (auth: AuthInfo, o: Pick<OrderHead, 'created_by' | 'submitted_by'>) => canViewAll(auth) || o.created_by === auth.userId || o.submitted_by === auth.userId;
+
 export function permissions(auth: AuthInfo, o: OrderHead) {
-  const mine = o.created_by === auth.userId;
+  const self = o.created_by === auth.userId;
+  /** 提交人停用以后，总经理和管理员接着办 */
+  const mine = owns(auth, o.created_by);
   const buyer = hasRole(auth, 'buyer');
   const gm = hasRole(auth, 'gm');
   const edit =
-    (o.status === 'draft' && mine) ||
+    (o.status === 'draft' && self) ||
     (o.status === 'to_fill' && buyer) ||
     (o.status === 'rejected' && (mine || o.submitted_by === auth.userId)) ||
     (o.status === 'revising' && (mine || buyer));
-  const selfSubmitted = mine || o.submitted_by === auth.userId;
+  const selfSubmitted = self || o.submitted_by === auth.userId;
   return {
     edit,
-    handoff: o.status === 'draft' && mine,
-    remove: o.status === 'draft' && mine,
+    handoff: o.status === 'draft' && self,
+    remove: o.status === 'draft' && self,
     /** 总经理和管理员可以批自己提交的单，其他人都不能审批 */
     approve: o.status === 'pending' && gm,
     /** 待审批：谁提交的谁能撤回；已批准、还没付款：提交人或采购员撤回，要重新审批（B8） */
     revise: (o.status === 'pending' && selfSubmitted) || (o.status === 'to_pay' && (mine || buyer)),
     void: VOIDABLE.includes(o.status) && (mine || gm),
     delivery: (o.status === 'pending' || o.status === 'to_pay' || (PAID.includes(o.status) && o.status !== 'done')) && (mine || buyer),
-    files: o.status !== 'done' && o.status !== 'voided' && (mine || (buyer && o.status !== 'draft')),
+    files: o.status !== 'done' && o.status !== 'voided' && (self || ((mine || buyer) && o.status !== 'draft')),
     copy: o.status !== 'draft',
     pay: o.status === 'to_pay' && hasRole(auth, 'finance'),
     /** 登记错了可以作废重来；开始验收以后不行 */
@@ -90,7 +95,7 @@ export function permissions(auth: AuthInfo, o: OrderHead) {
     exceptions: PAID.includes(o.status) && (mine || buyer),
     refund: PAID.includes(o.status) && hasRole(auth, 'finance'),
     invoices: PAID.includes(o.status) && (mine || buyer || hasRole(auth, 'finance')),
-    rate: o.status === 'done' && mine,
+    rate: o.status === 'done' && self,
   };
 }
 

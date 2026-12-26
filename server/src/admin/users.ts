@@ -13,6 +13,7 @@ import { hashPassword } from '../lib/password.js';
 import { ROLE_LABELS, ROLES } from '../lib/roles.js';
 import { tempPassword } from '../lib/tokens.js';
 import { parse } from '../lib/validate.js';
+import { unfinishedOf } from './unfinished.js';
 
 const STATUS_LABELS: Record<UserStatus, string> = {
   pending: '待审核',
@@ -186,6 +187,8 @@ export async function adminUserRoutes(app: FastifyInstance, opts: { db: DB }) {
         // 只显示最后 4 位，够核对就行
         pushTokenTail: u.pushplus_to_token ? u.pushplus_to_token.slice(-4) : null,
       },
+      /** 没办完的事：停用前要看，停用后由总经理和管理员接着办 */
+      unfinished: (await unfinishedOf(db, [id])).map(({ userId: _, ...x }) => x),
       devices: devices.map((d) => ({
         id: d.id,
         userAgent: d.user_agent,

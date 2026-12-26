@@ -48,6 +48,8 @@ export interface UserDetail {
     pushMode: 'none' | 'owner' | 'friend';
     pushTokenTail: string | null;
   };
+  /** 没办完的事 */
+  unfinished: Array<{ title: string; detail: string; link: string }>;
   devices: Array<{ id: number; userAgent: string | null; ip: string | null; createdAt: string; lastActiveAt: string }>;
   logs: Array<{ id: number; action: string; actionLabel: string; operator: string | null; detail: unknown; createdAt: string }>;
   roleOptions: Array<{ value: Role; label: string }>;
@@ -250,6 +252,8 @@ export interface StatsSum {
   paid: string;
   refund: string;
   unreceived: string;
+  /** 预支、垫付、应酬 */
+  expenses: string;
 }
 export interface StatsRow extends StatsSum {
   key: string;
@@ -364,6 +368,16 @@ export interface ListItem {
   stock: string;
   over: string | null;
   state: 'none' | 'partial' | 'done' | 'over';
+  /** 开采购单用：物资库里的名称和单位 */
+  buy: { name: string; spec: string; priceUnit: string; stockUnit: string; unitsPerStock: string };
+  /** 给这个项目买了多少；同一种物资占两行的，合在最后一行，前面的是空的 */
+  bought: string | null;
+  /** 其中还没到的，包括等审批的 */
+  coming: string;
+  /** 还差多少没买 */
+  short: string;
+  /** 比清单多买的 */
+  overBought: string | null;
 }
 export interface ProjectDetail {
   project: { id: number; name: string; status: 'active' | 'ended'; isStock: boolean; managerId: number | null; manager: string | null };
@@ -372,7 +386,7 @@ export interface ProjectDetail {
   extra: Array<{ materialId: number; name: string; spec: string; unit: string; issued: string }>;
   files: Array<OrderFile & { at: string }>;
   /** 只有总经理、管理员和财务有 */
-  spending: { orders: number; approved: string; paid: string; expenses: string; total: string } | null;
+  spending: { orders: number; approved: string; paid: string; expenses: string; total: string; /** 用掉的料按平均买价值多少 */ used: string; /** 没有买价、算不出来的有几种 */ unpriced: number } | null;
   managers: Array<{ id: number; name: string }> | null;
   logs: Array<{ id: number; label: string; note: string; operator: string | null; at: string }>;
   can: Record<'editList' | 'assign' | 'issue', boolean>;
@@ -450,6 +464,8 @@ export interface PendingRow {
   total: string;
   submittedAt: string;
   flags: OrderFlags;
+  /** 有材料买得比项目清单多 */
+  overList: boolean;
   batch: boolean;
 }
 
@@ -467,6 +483,8 @@ export interface OrderItem {
   compare: Compare | null;
   /** 仓库还有多少；付款以后不显示 */
   stock: string | null;
+  /** 和项目用料清单比；只有待审批的、项目有清单的才有 */
+  list: null | { inList: boolean; need: string | null; have: string | null; over: string | null };
   change: PriceChange | null;
 }
 export interface OrderFile {
@@ -664,7 +682,8 @@ export interface OrderDetail {
   items: OrderItem[];
   flags: OrderFlags;
   content: OrderContent | null;
-  files: OrderFile[];
+  /** 合同；仓管和项目经理看不到的是空的 */
+  files: OrderFile[] | null;
   filesEnabled: boolean;
   payment: null | {
     amount: string;
