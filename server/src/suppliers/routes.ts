@@ -15,6 +15,7 @@ import { idParam, pageQuery } from '../lib/params.js';
 import { cleanText, isDuplicate, searchPatterns, supplierKey } from '../lib/text.js';
 import { parse } from '../lib/validate.js';
 import { pricePoints } from '../materials/prices.js';
+import { supplierStats } from '../stats/service.js';
 import {
   BANK_ACCOUNT_MESSAGE,
   insertSupplier,
@@ -149,7 +150,7 @@ export async function supplierRoutes(app: FastifyInstance, opts: { db: DB; stora
           .orderBy('id')
           .execute()
       : [];
-    // 历史成交价属于"合作统计"，只有这几个角色能看
+    // 合作统计和历史成交价，只有这几个角色能看
     const canStats = hasRole(auth, 'gm', 'buyer', 'finance', 'admin');
     const prices = canStats
       ? (await pricePoints(db, { supplierId: id })).slice(0, 200)
@@ -157,6 +158,7 @@ export async function supplierRoutes(app: FastifyInstance, opts: { db: DB; stora
     // 收款账户不属于公开档案：采购员看后 4 位，财务、总经理和管理员看完整的
     const accounts = canStats ? await supplierAccounts(db, auth, box, id) : null;
     return {
+      stats: canStats ? await supplierStats(db, id) : null,
       accounts,
       supplier: {
         id: s.id,

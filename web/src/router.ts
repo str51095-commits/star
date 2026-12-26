@@ -65,6 +65,7 @@ const router = createRouter({
     { path: '/stock/ledger', component: () => import('./views/stock/StockLedgerView.vue'), meta: { title: '库存流水', roles: ['gm', 'buyer', 'finance', 'warehouse'] } },
     { path: '/stocktakes', component: () => import('./views/stock/StocktakesView.vue'), meta: { title: '盘点', roles: ['gm', 'buyer', 'finance', 'warehouse'] } },
     { path: '/stocktakes/:id(\\d+)', component: () => import('./views/stock/StocktakeView.vue'), meta: { title: '盘点单', roles: ['gm', 'buyer', 'finance', 'warehouse'] } },
+    { path: '/stats', component: () => import('./views/StatsView.vue'), meta: { title: '统计报表', roles: ['gm', 'buyer', 'finance'] } },
     { path: '/unreceived', component: () => import('./views/orders/UnreceivedView.vue'), meta: { title: '已付款未到货', roles: ['gm', 'buyer', 'finance'] } },
     { path: '/o/:no', component: () => import('./views/orders/OrderDetailView.vue'), meta: { title: '采购单' } },
     { path: '/approvals', component: () => import('./views/orders/ApprovalsView.vue'), meta: { title: '待审批', roles: ['gm'] } },

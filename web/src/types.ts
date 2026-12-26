@@ -244,7 +244,37 @@ export interface Qualification {
   files: Array<{ id: number; name: string; mime: string; size: number }>;
 }
 
+export interface StatsSum {
+  orders: number;
+  approved: string;
+  paid: string;
+  refund: string;
+  unreceived: string;
+}
+export interface StatsRow extends StatsSum {
+  key: string;
+  name: string;
+}
+export interface Stats {
+  total: StatsSum;
+  month: StatsRow[];
+  project: StatsRow[];
+  supplier: StatsRow[];
+}
+export interface SupplierStats {
+  orders: number;
+  amount: string;
+  refund: string;
+  unreceived: string;
+  /** 百分比；还算不出来时是空的 */
+  onTime: { rate: string | null; orders: number };
+  quality: string | null;
+  rating: { average: string | null; count: number };
+  comments: Array<{ id: number; stars: number; comment: string | null; user: string; orderNo: string; createdAt: string }>;
+}
+
 export interface SupplierDetail {
+  stats: SupplierStats | null;
   accounts: null | Array<BankAccount & { id: number; lastPaidOn: string }>;
   supplier: {
     id: number;

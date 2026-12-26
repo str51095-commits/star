@@ -5,6 +5,7 @@ import { showConfirmDialog, showToast } from 'vant';
 import PageHeader from '../../components/PageHeader.vue';
 import { api, errorMessage } from '../../api';
 import { accountText, fmtTime, supplierTag } from '../../format';
+import { comma } from '../../money';
 import { shrinkPhoto } from '../../photo';
 import type { Qualification, SupplierDetail } from '../../types';
 
@@ -14,6 +15,7 @@ const data = ref<SupplierDetail | null>(null);
 const loading = ref(true);
 const error = ref('');
 const s = computed(() => data.value?.supplier);
+const st = computed(() => data.value?.stats);
 const blocked = computed(() => s.value?.status === 'paused' || s.value?.status === 'blacklisted');
 
 async function load() {
@@ -161,6 +163,32 @@ async function upload(q: Qualification, e: Event) {
         </dl>
       </div>
 
+      <template v-if="st">
+        <div class="section-title">合作统计</div>
+        <van-cell-group v-if="!st.orders" inset><van-cell title="还没有合作过" /></van-cell-group>
+        <div v-else class="card">
+          <div class="nums">
+            <div><span>合作次数</span><b>{{ st.orders }} 次</b></div>
+            <div><span>累计金额（元）</span><b>{{ comma(st.amount) }}</b></div>
+            <div><span>已付款未到货（元）</span><b>{{ comma(st.unreceived) }}</b></div>
+            <div v-if="st.refund !== '0.00'"><span>退款（元）</span><b>{{ comma(st.refund) }}</b></div>
+            <div><span>准时到货率</span><b>{{ st.onTime.rate === null ? '—' : `${st.onTime.rate}%` }}</b></div>
+            <div><span>验收合格率</span><b>{{ st.quality === null ? '—' : `${st.quality}%` }}</b></div>
+            <div><span>平均评分</span><b>{{ st.rating.average === null ? '—' : `${st.rating.average} 星` }}</b><i v-if="st.rating.count">{{ st.rating.count }} 次评分</i></div>
+          </div>
+          <div class="muted how">准时：最后一批不晚于预计到货日；过了日子没到齐的也算不准时。合格率按金额算。</div>
+        </div>
+        <van-cell-group v-if="st.comments.length" inset>
+          <van-cell v-for="c in st.comments" :key="c.id" :to="`/o/${c.orderNo}`" is-link>
+            <template #title>
+              <van-rate :model-value="c.stars" readonly size="15" color="#f59e0b" void-color="#d1d5db" />
+              <div v-if="c.comment" class="comment">{{ c.comment }}</div>
+            </template>
+            <template #label>{{ c.user }} · {{ fmtTime(c.createdAt).slice(0, 10) }} · {{ c.orderNo }}</template>
+          </van-cell>
+        </van-cell-group>
+      </template>
+
       <div class="section-title">营业执照和资质</div>
       <van-cell-group inset>
         <van-cell v-for="q in data.qualifications" :key="q.id">
@@ -285,6 +313,30 @@ dt {
 dd {
   margin: 0;
   white-space: pre-wrap;
+  word-break: break-all;
+}
+.nums {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px 12px;
+}
+.nums span,
+.nums i {
+  display: block;
+  font-size: 13px;
+  font-style: normal;
+  color: var(--xh-text-3);
+}
+.nums b {
+  font-size: 18px;
+  word-break: break-all;
+}
+.how {
+  margin-top: 12px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.comment {
   word-break: break-all;
 }
 .tel {
