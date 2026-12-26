@@ -78,6 +78,10 @@ export function permissions(auth: AuthInfo, o: OrderHead) {
     delivery: (o.status === 'pending' || o.status === 'to_pay' || (PAID.includes(o.status) && o.status !== 'done')) && (mine || buyer),
     files: o.status !== 'done' && o.status !== 'voided' && (mine || (buyer && o.status !== 'draft')),
     copy: o.status !== 'draft' && !gm,
+    pay: o.status === 'to_pay' && hasRole(auth, 'finance'),
+    /** 登记错了可以作废重来；开始验收以后不行 */
+    voidPayment: o.status === 'to_receive' && hasRole(auth, 'finance'),
+    receipts: PAID.includes(o.status) && hasRole(auth, 'finance'),
   };
 }
 

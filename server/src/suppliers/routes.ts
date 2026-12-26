@@ -7,6 +7,8 @@ import type { Database, SupplierStatus } from '../db/schema.js';
 import { MAX_FILE, saveAttachment, storageOrFail } from '../files/attachments.js';
 import type { FileStorage } from '../files/storage.js';
 import { daysUntil } from '../lib/dates.js';
+import type { SecretBox } from '../lib/secretbox.js';
+import { supplierAccounts } from '../payments/service.js';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { writeLog } from '../lib/oplog.js';
 import { idParam, pageQuery } from '../lib/params.js';
@@ -77,8 +79,8 @@ function checkNoBankAccount(s: SupplierInput) {
   }
 }
 
-export async function supplierRoutes(app: FastifyInstance, opts: { db: DB; storage: FileStorage | null }) {
-  const { db, storage } = opts;
+export async function supplierRoutes(app: FastifyInstance, opts: { db: DB; storage: FileStorage | null; box: SecretBox }) {
+  const { db, storage, box } = opts;
 
   app.get('/', async (req) => {
     requireUser(req);
@@ -152,7 +154,10 @@ export async function supplierRoutes(app: FastifyInstance, opts: { db: DB; stora
     const prices = canStats
       ? (await pricePoints(db, { supplierId: id })).slice(0, 200)
       : null;
+    // 收款账户不属于公开档案：总经理、采购员看后 4 位，财务和管理员看完整的
+    const accounts = canStats ? await supplierAccounts(db, auth, box, id) : null;
     return {
+      accounts,
       supplier: {
         id: s.id,
         name: s.name,

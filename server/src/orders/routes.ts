@@ -12,11 +12,13 @@ import { fromScaled, toScaled, trimDecimal } from '../lib/decimal.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { writeLog } from '../lib/oplog.js';
 import { idParam, pageQuery } from '../lib/params.js';
+import type { SecretBox } from '../lib/secretbox.js';
 import { cleanText, isDuplicate, materialKey } from '../lib/text.js';
 import { parse } from '../lib/validate.js';
 import { APPROVED_STATUSES } from '../materials/prices.js';
 import type { Conn } from '../materials/service.js';
 import { notifyOrder } from '../notify/messages.js';
+import { paymentOf } from '../payments/service.js';
 import { SUPPLIER_STATUS_LABELS } from '../suppliers/service.js';
 import {
   assertSupplierUsable,
@@ -58,6 +60,10 @@ const ACTION_LABELS: Record<string, string> = {
   update_delivery: '修改到货信息',
   add_file: '上传合同或报价单',
   void_file: '作废附件',
+  pay: '登记付款',
+  void_payment: '作废付款登记',
+  add_receipt: '上传回单',
+  void_receipt: '作废回单',
 };
 
 const reasonSchema = (label: string) =>
@@ -103,8 +109,8 @@ function flagsOf(o: { urgent: number }, supplierStatus: string | undefined, line
   return { urgent: !!o.urgent, newSupplier: supplierStatus === 'new', overRise, maxPct: max?.pct ?? null };
 }
 
-export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage: FileStorage | null }) {
-  const { db, storage } = opts;
+export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage: FileStorage | null; box: SecretBox }) {
+  const { db, storage, box } = opts;
 
   async function lockOrder(trx: Trx, id: number, auth: AuthInfo): Promise<Order> {
     const o = await trx.selectFrom('purchase_orders').selectAll().where('id', '=', id).where('deleted_at', 'is', null).forUpdate().executeTakeFirst();
@@ -776,7 +782,8 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
           .execute()
       ).map((u) => [u.id, u.name]),
     );
-    const [files, logs] = await Promise.all([
+    const [payment, files, logs] = await Promise.all([
+      paymentOf(db, auth, box, o),
       db
         .selectFrom('attachments')
         .select(['id', 'file_name', 'mime', 'size'])
@@ -833,6 +840,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
       content: can.edit ? { ...r.content, items: r.content.items.map((i, n) => ({ ...i, unitKey: unitKeyOf(r.materials[n]!) })) } : null,
       files: files.map((f) => ({ id: f.id, name: f.file_name, mime: f.mime, size: f.size })),
       filesEnabled: storage !== null,
+      payment,
       logs: logs.map((l) => ({ id: l.id, action: l.action, label: ACTION_LABELS[l.action] ?? l.action, by: l.name, at: l.created_at, detail: l.detail })),
       can,
     };

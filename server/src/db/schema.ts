@@ -417,7 +417,38 @@ export interface NotifyAttemptsTable {
   finished_at: Date | null;
 }
 
+export interface SupplierBankAccountsTable {
+  id: Generated<number>;
+  supplier_id: number;
+  holder: string;
+  bank: string;
+  account_enc: string;
+  account_tail: string;
+  created_by: number;
+  created_at: CreatedAt;
+  voided_by: number | null;
+  voided_at: Date | null;
+  void_reason: string | null;
+}
+
+export interface PaymentsTable {
+  id: Generated<number>;
+  order_id: number;
+  order_version: number;
+  amount: number;
+  account_id: number;
+  paid_on: string;
+  created_by: number;
+  created_at: CreatedAt;
+  voided_by: number | null;
+  voided_at: Date | null;
+  void_reason: string | null;
+  active_order_id: ColumnType<number | null, never, never>;
+}
+
 export interface Database {
+  supplier_bank_accounts: SupplierBankAccountsTable;
+  payments: PaymentsTable;
   notify_messages: NotifyMessagesTable;
   notify_attempts: NotifyAttemptsTable;
   projects: ProjectsTable;

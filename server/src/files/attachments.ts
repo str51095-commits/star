@@ -7,6 +7,7 @@ import { AppError, badRequest, notFound } from '../lib/errors.js';
 import { idParam } from '../lib/params.js';
 import { cleanText, errMessage } from '../lib/text.js';
 import { canView } from '../orders/service.js';
+import { canSeeAccount, RECEIPT_FILE } from '../payments/service.js';
 import type { FileStorage } from './storage.js';
 
 export const MAX_FILE = 20 * 1024 * 1024;
@@ -71,6 +72,8 @@ export async function attachmentRoutes(app: FastifyInstance, opts: { db: DB; sto
 
   async function viewable(auth: AuthInfo, a: { owner_type: string; owner_id: number }): Promise<boolean> {
     if (VIEWABLE_BY_ALL.has(a.owner_type)) return true;
+    // 回单上有完整账号
+    if (a.owner_type === RECEIPT_FILE) return canSeeAccount(auth);
     // 合同、报价单：能看这张单的人才能看
     if (a.owner_type !== 'order_contract') return false;
     const o = await db

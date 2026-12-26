@@ -18,6 +18,8 @@ import { AppError } from './lib/errors.js';
 import { materialRoutes } from './materials/routes.js';
 import { orderRoutes } from './orders/routes.js';
 import { notifyCallbackRoutes, pushAdminRoutes } from './notify/routes.js';
+import { SecretBox } from './lib/secretbox.js';
+import { paymentRoutes } from './payments/routes.js';
 import { projectRoutes } from './projects/routes.js';
 import { supplierRoutes } from './suppliers/routes.js';
 import { systemRoutes } from './system/routes.js';
@@ -35,6 +37,7 @@ export interface BuildOptions {
 }
 
 export async function buildApp({ config, db, logger = false, storage = cosStorage(config.cos) }: BuildOptions): Promise<FastifyInstance> {
+  const box = new SecretBox(config.dataEncryptionKey);
   const app = Fastify({
     logger: logger ? { level: 'info' } : false,
     trustProxy: config.trustProxy,
@@ -102,9 +105,10 @@ export async function buildApp({ config, db, logger = false, storage = cosStorag
   await app.register(adminInviteRoutes, { prefix: '/api/admin/invites', db });
   await app.register(adminAlertRoutes, { prefix: '/api/admin/alerts', db });
   await app.register(materialRoutes, { prefix: '/api/materials', db });
-  await app.register(supplierRoutes, { prefix: '/api/suppliers', db, storage });
+  await app.register(supplierRoutes, { prefix: '/api/suppliers', db, storage, box });
   await app.register(projectRoutes, { prefix: '/api/projects', db });
-  await app.register(orderRoutes, { prefix: '/api/orders', db, storage });
+  await app.register(orderRoutes, { prefix: '/api/orders', db, storage, box });
+  await app.register(paymentRoutes, { prefix: '/api/orders', db, storage, box });
   await app.register(attachmentRoutes, { prefix: '/api/attachments', db, storage });
   await app.register(importRoutes, { prefix: '/api/imports', db });
   await app.register(notifyCallbackRoutes, { prefix: CALLBACK_PREFIX, db });

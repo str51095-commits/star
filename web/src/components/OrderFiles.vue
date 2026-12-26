@@ -6,8 +6,11 @@ import { fmtSize } from '../format';
 import { shrinkPhoto } from '../photo';
 import type { OrderFile } from '../types';
 
-/** 合同、报价单。照片先压缩再上传。 */
-const props = defineProps<{ files: OrderFile[]; enabled: boolean; canEdit: boolean; ensureId: () => Promise<number | null> }>();
+/** 合同、报价单、付款回单。照片先压缩再上传。 */
+const props = withDefaults(defineProps<{ files: OrderFile[]; enabled: boolean; canEdit: boolean; ensureId: () => Promise<number | null>; title?: string; path?: string }>(), {
+  title: '合同 / 报价单',
+  path: 'files',
+});
 const emit = defineEmits<{ change: [files: OrderFile[]] }>();
 const uploading = ref('');
 
@@ -30,7 +33,7 @@ async function upload(e: Event) {
         continue;
       }
       const name = blob === file ? file.name : file.name.replace(/\.\w+$/, '') + '.jpg';
-      const r = await api.upload<{ id: number }>(`/orders/${id}/files?name=${encodeURIComponent(name)}`, blob);
+      const r = await api.upload<{ id: number }>(`/orders/${id}/${props.path}?name=${encodeURIComponent(name)}`, blob);
       files = [...files, { id: r.id, name, mime: blob.type, size: blob.size }];
       emit('change', files);
     } catch (err) {
@@ -44,7 +47,7 @@ async function remove(f: OrderFile) {
     await showConfirmDialog({ title: '作废这个附件？', message: `"${f.name}"不再显示，记录会保留。`, confirmButtonText: '作废', confirmButtonColor: '#dc2626' });
     const id = await props.ensureId();
     if (!id) return;
-    await api.post(`/orders/${id}/files/${f.id}/void`);
+    await api.post(`/orders/${id}/${props.path}/${f.id}/void`);
     emit(
       'change',
       props.files.filter((x) => x.id !== f.id),
@@ -56,7 +59,7 @@ async function remove(f: OrderFile) {
 </script>
 
 <template>
-  <div class="section-title">合同 / 报价单</div>
+  <div class="section-title">{{ title }}</div>
   <van-cell-group inset>
     <van-cell v-for="f in files" :key="f.id" center :label="fmtSize(f.size)">
       <template #title><a :href="`/api/attachments/${f.id}`" target="_blank" class="nav-link name">{{ f.name }}</a></template>
@@ -68,7 +71,7 @@ async function remove(f: OrderFile) {
         <input type="file" accept="image/*,application/pdf" multiple hidden :disabled="!!uploading" @change="upload" />
       </label>
     </van-cell>
-    <van-cell v-else-if="!files.length" :title="enabled ? '没有上传' : '暂时不能上传'" :label="enabled ? undefined : '要先开通腾讯云 COS，才能上传合同和报价单'" />
+    <van-cell v-else-if="!files.length" :title="enabled ? '没有上传' : '暂时不能上传'" :label="enabled ? undefined : '要先开通腾讯云 COS，才能上传附件'" />
   </van-cell-group>
 </template>
 

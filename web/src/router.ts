@@ -55,6 +55,8 @@ const router = createRouter({
     { path: '/orders', component: () => import('./views/orders/OrdersView.vue'), meta: { title: '我的单据' } },
     { path: '/orders/:id(\\d+)/edit', component: () => import('./views/orders/OrderEditView.vue'), meta: { title: '填写采购单' } },
     // 微信推送里的链接用这个，只带单号
+    { path: '/orders/:id(\\d+)/pay', component: () => import('./views/orders/PayView.vue'), meta: { title: '登记付款', roles: ['finance'] } },
+    { path: '/unreceived', component: () => import('./views/orders/UnreceivedView.vue'), meta: { title: '已付款未到货', roles: ['gm', 'buyer', 'finance'] } },
     { path: '/o/:no', component: () => import('./views/orders/OrderDetailView.vue'), meta: { title: '采购单' } },
     { path: '/approvals', component: () => import('./views/orders/ApprovalsView.vue'), meta: { title: '待审批', roles: ['gm'] } },
     { path: '/projects', component: () => import('./views/ProjectsView.vue'), meta: { title: '项目管理', roles: ['gm', 'buyer', 'admin'] } },

@@ -67,6 +67,12 @@ export function fmtDay(d: string): string {
   return d.startsWith(String(new Date().getFullYear())) ? d.slice(5) : d;
 }
 
+/** 账号每 4 位空一格，方便核对；看不了完整账号的显示后 4 位 */
+export function accountText(a: { account: string | null; tail: string; full: boolean }): string {
+  if (a.account) return a.account.replace(/(.{4})(?=.)/g, '$1 ');
+  return a.full ? `尾号 ${a.tail}（解不开完整账号，请联系管理员）` : `尾号 ${a.tail}`;
+}
+
 export const orderTag = {
   draft: 'default',
   to_fill: 'warning',

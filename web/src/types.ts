@@ -153,6 +153,7 @@ export interface Qualification {
 }
 
 export interface SupplierDetail {
+  accounts: null | Array<BankAccount & { id: number; lastPaidOn: string }>;
   supplier: {
     id: number;
     name: string;
@@ -308,6 +309,44 @@ export interface OrderFile {
   mime: string;
   size: number;
 }
+/** full 为假时只给后 4 位；full 为真但 account 是空，说明解不开（密钥换过） */
+export interface BankAccount {
+  holder: string;
+  bank: string;
+  tail: string;
+  account: string | null;
+  full: boolean;
+}
+export interface PaymentForm {
+  id: number;
+  orderNo: string;
+  version: number;
+  summary: string;
+  urgent: boolean;
+  amount: string;
+  supplier: string;
+  today: string;
+  last: { holder: string; bank: string; account: string; tail: string; paidOn: string } | null;
+  filesEnabled: boolean;
+}
+export interface UnreceivedRow {
+  id: number;
+  orderNo: string;
+  summary: string;
+  project: string | null;
+  supplier: string | null;
+  creator: string;
+  amount: string;
+  paidOn: string;
+  expectedOn: string | null;
+  overdueDays: number;
+}
+export interface Unreceived {
+  total: number;
+  amount: string;
+  overdue: number;
+  items: UnreceivedRow[];
+}
 export interface OrderDetail {
   order: {
     id: number;
@@ -342,8 +381,17 @@ export interface OrderDetail {
   content: OrderContent | null;
   files: OrderFile[];
   filesEnabled: boolean;
+  payment: null | {
+    amount: string;
+    paidOn: string;
+    by: string;
+    at: string;
+    account: BankAccount | null;
+    receiptCount: number;
+    receipts: OrderFile[] | null;
+  };
   logs: Array<{ id: number; action: string; label: string; by: string | null; at: string; detail: Record<string, unknown> | null }>;
-  can: Record<'edit' | 'handoff' | 'remove' | 'approve' | 'approveBlockedSelf' | 'revise' | 'void' | 'delivery' | 'files' | 'copy', boolean>;
+  can: Record<'edit' | 'handoff' | 'remove' | 'approve' | 'approveBlockedSelf' | 'revise' | 'void' | 'delivery' | 'files' | 'copy' | 'pay' | 'voidPayment' | 'receipts', boolean>;
 }
 
 export interface OrderForm {

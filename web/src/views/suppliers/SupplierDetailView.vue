@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router';
 import { showConfirmDialog, showToast } from 'vant';
 import PageHeader from '../../components/PageHeader.vue';
 import { api, errorMessage } from '../../api';
-import { fmtTime, supplierTag } from '../../format';
+import { accountText, fmtTime, supplierTag } from '../../format';
 import { shrinkPhoto } from '../../photo';
 import type { Qualification, SupplierDetail } from '../../types';
 
@@ -186,6 +186,13 @@ async function upload(q: Qualification, e: Event) {
       </van-cell-group>
       <div v-if="data.can.edit && !data.filesEnabled" class="hint">现在可以登记名称和到期日。照片和 PDF 要开通腾讯云 COS 后才能上传。</div>
 
+      <template v-if="data.accounts?.length">
+        <div class="section-title">收款账户（付过款的）</div>
+        <van-cell-group inset>
+          <van-cell v-for="a in data.accounts" :key="a.id" :title="a.holder" :label="`${a.bank}\n${accountText(a)}\n最近付款 ${a.lastPaidOn}`" class="account" />
+        </van-cell-group>
+      </template>
+
       <template v-if="data.prices">
         <div class="section-title">历史成交价（含税，最近 200 条）</div>
         <van-cell-group inset>
@@ -326,5 +333,9 @@ dd {
   padding: 16px 16px 4px;
   font-size: 16px;
   font-weight: 600;
+}
+.account :deep(.van-cell__label) {
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 </style>

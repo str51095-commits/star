@@ -37,7 +37,7 @@ export interface Config {
   pushplusToken: string;
   /** 发送接口地址；只有测试时才换 */
   pushplusUrl: string;
-  /** 收款账号加密用的密钥（base64，32 字节）。第 5 个模块开始使用。 */
+  /** 收款账号加密用的密钥（base64，32 字节） */
   dataEncryptionKey: string;
 }
 

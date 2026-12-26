@@ -3,7 +3,8 @@ import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { api, errorMessage } from '../api';
 import { hasRole, loadMe, session } from '../session';
-import type { TodoItem } from '../types';
+import { comma } from '../money';
+import type { TodoItem, Unreceived } from '../types';
 
 const router = useRouter();
 const todos = ref<TodoItem[]>([]);
@@ -13,6 +14,8 @@ const error = ref('');
 
 const isAdmin = computed(() => hasRole('admin'));
 const canProjects = computed(() => hasRole('gm', 'buyer', 'admin'));
+const canUnreceived = computed(() => hasRole('gm', 'buyer', 'finance'));
+const unreceived = ref<Unreceived | null>(null);
 const canImport = computed(() => hasRole('buyer', 'admin'));
 
 async function load() {
@@ -21,6 +24,7 @@ async function load() {
     // 顺便刷新自己的信息（管理员可能刚改了我的角色）
     const [r] = await Promise.all([api.get<{ items: TodoItem[] }>('/todos'), refreshing.value ? loadMe() : null]);
     todos.value = r.items;
+    if (canUnreceived.value) unreceived.value = await api.get<Unreceived>('/orders/unreceived?limit=3');
   } catch (err) {
     error.value = errorMessage(err);
   } finally {
@@ -80,6 +84,24 @@ const bigButtons = [
       <van-cell-group v-else inset>
         <van-cell title="暂时没有待办" />
       </van-cell-group>
+
+      <template v-if="canUnreceived && unreceived?.total">
+        <div class="section-title">已付款未到货</div>
+        <van-cell-group inset>
+          <van-cell :title="`${comma(unreceived.amount)} 元`" :label="`共 ${unreceived.total} 张单，不含运费${unreceived.overdue ? `，${unreceived.overdue} 张过了预计到货日` : ''}`" value="查看全部" is-link to="/unreceived" class="sum" />
+          <van-cell
+            v-for="o in unreceived.items"
+            :key="o.id"
+            :title="o.summary"
+            :label="`${o.supplier}\n${o.overdueDays ? `已过预计到货日 ${o.overdueDays} 天` : `预计 ${o.expectedOn} 到货`}`"
+            :value="comma(o.amount)"
+            is-link
+            :to="`/o/${o.orderNo}`"
+            class="unrec"
+            :class="{ late: o.overdueDays }"
+          />
+        </van-cell-group>
+      </template>
 
       <div class="section-title">资料</div>
       <van-cell-group inset>
@@ -146,6 +168,26 @@ const bigButtons = [
 }
 .warn .todo-icon,
 .warn :deep(.van-cell__title) {
+  color: #d97706;
+}
+.sum :deep(.van-cell__title > span) {
+  font-size: 18px;
+  font-weight: 600;
+}
+.sum :deep(.van-cell__title),
+.unrec :deep(.van-cell__title) {
+  flex: 1;
+}
+.sum :deep(.van-cell__value),
+.unrec :deep(.van-cell__value) {
+  flex: none;
+  margin-left: 12px;
+  white-space: nowrap;
+}
+.unrec :deep(.van-cell__label) {
+  white-space: pre-wrap;
+}
+.late :deep(.van-cell__label) {
   color: #d97706;
 }
 </style>

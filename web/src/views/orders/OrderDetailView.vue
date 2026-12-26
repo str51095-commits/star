@@ -9,7 +9,7 @@ import PriceHistory from '../../components/PriceHistory.vue';
 import ReasonDialog from '../../components/ReasonDialog.vue';
 import { api, errorMessage } from '../../api';
 import { newKey } from '../../drafts';
-import { fmtTime, orderTag } from '../../format';
+import { accountText, fmtTime, orderTag } from '../../format';
 import { comma, priceQuantity } from '../../money';
 import type { DeliveryType, OrderDetail } from '../../types';
 
@@ -86,6 +86,8 @@ async function reject(reason: string) {
   if (ok) backToList();
   return ok;
 }
+const voidPayOpen = ref(false);
+const voidPayment = (reason: string) => act('voidPay', () => api.post(`/orders/${o.value.id}/payment/void`, { reason }), '已作废，可以重新登记');
 const doVoid = (reason: string) => act('void', () => api.post(`/orders/${o.value.id}/void`, { reason }), '已作废');
 async function revise() {
   try {
@@ -136,6 +138,11 @@ const show = (v: unknown) => (v === 'warehouse' ? '仓库' : v === 'site' ? '项
 function logDetail(l: OrderDetail['logs'][number]): string {
   const x = l.detail ?? {};
   if (typeof x.reason === 'string') return `原因：${x.reason}`;
+  if (l.action === 'pay') {
+    const w = (x.warnings as string[] | undefined) ?? [];
+    const notes = [w.includes('account_changed') && '账户和上次不同', w.includes('holder_mismatch') && '户名和供应商名称不一致'].filter(Boolean);
+    return `${comma(String(x.amount))} 元，付款日期 ${String(x.paidOn)}${notes.length ? `\n${notes.join('，')}，已确认核实` : ''}`;
+  }
   if (x.changes) return Object.entries(x.changes as Record<string, [unknown, unknown]>).map(([k, [a, b]]) => `${FIELD[k] ?? k}：${show(a)} → ${show(b)}`).join('；');
   if (l.action === 'submit') return `${comma(String(x.total))} 元，${String(x.supplier)}`;
   return '';
@@ -203,6 +210,23 @@ const ensureId = async () => o.value.id;
 
       <OrderFiles :files="d.files" :enabled="d.filesEnabled" :can-edit="d.can.files" :ensure-id="ensureId" @change="load" />
 
+      <template v-if="d.payment">
+        <div class="section-title">付款</div>
+        <van-cell-group inset>
+          <van-cell title="付款金额" :value="`${comma(d.payment.amount)} 元`" />
+          <van-cell title="付款日期" :value="d.payment.paidOn" />
+          <template v-if="d.payment.account">
+            <van-cell title="收款户名" :value="d.payment.account.holder" />
+            <van-cell title="开户行" :value="d.payment.account.bank" />
+            <van-cell title="账号" :value="accountText(d.payment.account)" />
+          </template>
+          <van-cell title="登记人" :value="`${d.payment.by} · ${fmtTime(d.payment.at)}`" />
+          <van-cell v-if="!d.payment.receipts" title="回单" :value="d.payment.receiptCount ? `已上传 ${d.payment.receiptCount} 份` : '还没上传'" />
+          <van-cell v-if="d.can.voidPayment" title="登记错了？作废重新登记" is-link class="blue" @click="voidPayOpen = true" />
+        </van-cell-group>
+        <OrderFiles v-if="d.payment.receipts" title="付款回单（只有财务和管理员能看）" path="payment/files" :files="d.payment.receipts" :enabled="d.filesEnabled" :can-edit="d.can.receipts" :ensure-id="ensureId" @change="load" />
+      </template>
+
       <div class="section-title">收货</div>
       <van-cell-group inset>
         <van-cell title="预计到货日" :value="o.expectedOn ?? '没填'" />
@@ -227,6 +251,9 @@ const ensureId = async () => o.value.id;
         <van-button round plain type="danger" :disabled="!!busy" @click="rejectOpen = true">驳回</van-button>
         <van-button round type="primary" :loading="busy === 'approve'" @click="approve">批准</van-button>
       </div>
+      <div v-else-if="d.can.pay" class="bottom-bar">
+        <van-button round type="primary" :to="`/orders/${o.id}/pay`">登记付款</van-button>
+      </div>
       <div v-else-if="d.can.edit" class="bottom-bar">
         <van-button round type="primary" :to="`/orders/${o.id}/edit`">{{ o.status === 'to_fill' ? '补充供应商和价格' : '修改后重新提交' }}</van-button>
       </div>
@@ -235,6 +262,7 @@ const ensureId = async () => o.value.id;
     <PriceHistory v-model="historyId" />
     <ReasonDialog v-model:show="rejectOpen" title="驳回这张单" confirm-text="驳回" hint="提交人会看到原因，改好后可以重新提交。" :action="reject" />
     <ReasonDialog v-model:show="voidOpen" title="作废这张单" confirm-text="作废" hint="作废后不能恢复，记录会保留。" :action="doVoid" />
+    <ReasonDialog v-model:show="voidPayOpen" title="作废这次付款登记" confirm-text="作废" hint="只用于登记填错的情况，作废后回到待付款，记录会保留。钱付错了要找供应商处理，不要只在这里作废。" :action="voidPayment" />
     <van-popup v-model:show="deliveryOpen" position="bottom" round closeable>
       <div class="sheet-title">修改到货信息</div>
       <van-cell title="预计到货日" is-link :value="dv.expectedOn ?? '请选择'" @click="openDate" />
