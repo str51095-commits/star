@@ -115,6 +115,21 @@ describe('复杂的表格', () => {
     const r = parseContract([page(...PARTIES, HEAD, '电缆|3×95|米|100|58|5800', '|3×50|米|10|30|300', '桥架|200|米|10|20|200')]);
     expect(r.items.map((i) => i.name)).toEqual(['电缆', '', '桥架']);
   });
+  it('正文一张汇总表、后面附几张报价单：只留明细；长度写进规格；优惠单独算；联系人用报价单上的', () => {
+    const DETAIL = '名称|规格|长度(mm)|材质|单位|数量|单价(元)|合计（元）';
+    const seller = '某某测试支架有限公司';
+    const quote = (rows: string[], sum: string) => page(seller, '联系人：王小明|联系电话：13900002222', DETAIL, ...rows, `合计||||||| ${sum}`, '备注：1、此报价含税，不含运费；');
+    const r = parseContract([
+      page('买方：宁夏星昊光电建设工程有限公司', `卖方：${seller}`, '名称|数量|单位|合计金额（元）', '一号屋顶支架|100|千瓦|1300', '二号屋顶支架|50|千瓦|400', '运费|||120', '优惠后合计（元）|||1800', '总金额：1800.00元（人民币大写：壹仟捌佰元整）；含税，含运费', '第二条 交货时间和地点'),
+      quote(['檩条1|U41*41|6000|镀锌|根|10|100|1000', '夹具|||铝|套|100|3|300'], '1300'),
+      quote(['檩条1|U41*41|4000|镀锌|根|5|80|400'], '400'),
+    ]);
+    expect(r.items.map((i) => [i.name, i.spec, i.quantity, i.amount])).toEqual([['檩条1', 'U41*41 长6000mm 镀锌', '10', '1000'], ['夹具', '铝', '100', '300'], ['檩条1', 'U41*41 长4000mm 镀锌', '5', '400']]);
+    expect(r).toMatchObject({ supplier: { name: seller, contact: '王小明', phone: '13900002222' }, total: '1800', freight: '120', discount: '20', totalMatches: false });
+  });
+  it('只写长度、没写数量的，长度就是数量', () => {
+    expect(short(parseContract([page(...PARTIES, '名称|规格|长度(米)|单价|金额', '电缆|3×95|100|58|5800')]))).toEqual(['电缆 3×95 米 100 58 5800 true']);
+  });
   it('没有"名称"表头：从数量和单价那一行推断', () => {
     expect(short(parseContract([page(...PARTIES, '采购物|规格|单位|数量|单价|金额', '安全帽|ABS|顶|50|18|900')]))).toEqual(['安全帽 ABS 顶 50 18 900 true']);
   });

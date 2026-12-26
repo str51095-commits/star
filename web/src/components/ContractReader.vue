@@ -88,7 +88,6 @@ function stockOf(i: Row): { unit: string; per: string } | null {
   const per = (all * 1000n) / n;
   return { unit: i.pieces.unit, per: per * n === all * 1000n ? fromScaled(per, 3) : '' };
 }
-const used = computed(() => rows.value.filter((i) => !i.off && i.material).map((i) => i.material!.id));
 
 /** 一键新增：有名称和单位的才行。组件要填"1 块等于多少 W"，单独新增 */
 const easy = (i: Row) => !i.off && !i.material && i.name !== '' && i.unit !== '' && !i.pieces && !/组件/.test(i.name);
@@ -143,6 +142,8 @@ const state = computed(() =>
     if (i.off) return { problem: '', note: '' };
     const same = i.material ? rows.value.findIndex((x) => !x.off && x.material?.id === i.material!.id) : -1;
     const v = numbers(i);
+    const first = same >= 0 && same < n ? rows.value[same]! : null;
+    const samePrice = !!first && !!v.unitPrice && toScaled(numbers(first).unitPrice, 6) === toScaled(v.unitPrice, 6);
     const per = stockOf(i)?.per;
     const note =
       i.material && v.quantity !== '' && v.quantity === i.pieces?.quantity && v.unitPrice !== ''
@@ -152,9 +153,22 @@ const state = computed(() =>
         : i.material && (v.unitPrice !== i.unitPrice || v.quantity !== i.quantity)
         ? `合同按"${i.unit}"算，物资库里单价按"${i.material.priceUnit}"、数量按"${i.material.stockUnit}"算，${v.unitPrice !== i.unitPrice ? '单价' : ''}${v.unitPrice !== i.unitPrice && v.quantity !== i.quantity ? '和' : ''}${v.quantity !== i.quantity ? '数量' : ''}要自己填`
         : '';
-    return { problem: !i.material ? '还没选物资' : same >= 0 && same < n ? `和第 ${same + 1} 项是同一种物资，请去掉一项` : '', note };
+    const free = v.unitPrice !== '' && toScaled(v.unitPrice, 6) === 0n;
+    return { problem: !i.material ? '还没选物资' : first && !samePrice ? `和第 ${same + 1} 项是同一种物资，但单价不一样。规格其实不同的请换一种；一样的请去掉一项` : '', note: note || (free ? '单价是 0，现在这样提交不了。请点"不要"去掉它，或者填上单价' : '') || (first ? `和第 ${same + 1} 项一样，填单时数量会加在一起` : '') };
   }),
 );
+/** 同一种物资、同样单价的合成一项，数量相加 */
+const merged = computed(() => {
+  const list: ContractFill['items'] = [];
+  for (const i of rows.value) {
+    if (i.off || !i.material) continue;
+    const v = numbers(i);
+    const had = list.find((x) => x.material.id === i.material!.id);
+    if (!had) list.push({ material: i.material, ...v });
+    else had.quantity = had.quantity && v.quantity ? fromScaled(toScaled(had.quantity, 3)! + toScaled(v.quantity, 3)!, 3) : '';
+  }
+  return list;
+});
 const on = computed(() => rows.value.filter((i) => !i.off));
 const left = computed(() => state.value.filter((s) => s.problem).length);
 
@@ -170,6 +184,8 @@ const sum = computed(() => {
 });
 const totalOk = computed(() => (sum.value === null || !r.value?.total ? null : sum.value === toScaled(r.value.total, 2) && r.value.totalMatches !== false));
 
+const diff = computed(() => (sum.value === null || !r.value?.total ? null : sum.value - toScaled(r.value.total, 2)!));
+
 async function fill() {
   if (props.filled) {
     try {
@@ -178,9 +194,13 @@ async function fill() {
       return;
     }
   }
+  if (merged.value.length > 50) {
+    showToast('一张单最多 50 种物资，请先去掉一些');
+    return;
+  }
   emit('fill', {
     supplier: supplier.value,
-    items: on.value.map((i) => ({ material: i.material!, ...numbers(i) })),
+    items: merged.value,
     freight: r.value!.freight,
     expectedOn: r.value!.expectedOn,
   });
@@ -198,7 +218,7 @@ const frequent = reactive({ suppliers: computed(() => props.form?.suppliers ?? [
 
   <van-popup v-model:show="show" position="bottom" round closeable :close-on-click-overlay="false" class="picker reader">
     <div class="sheet-title">核对合同内容</div>
-    <div v-if="reading" class="wait"><van-loading size="32" /><div>正在读合同，一般十几秒…</div></div>
+    <div v-if="reading" class="wait"><van-loading size="32" /><div>正在读合同，一般十几秒，页数多的要等半分钟以上…</div></div>
     <div v-else-if="failed" class="wait">
       <van-icon name="warning-o" size="36" color="#dc2626" />
       <div>{{ failed }}</div>
@@ -258,7 +278,8 @@ const frequent = reactive({ suppliers: computed(() => props.form?.suppliers ?? [
           <div>合同合计：<b>{{ r.total ? comma(r.total) : '没读出来' }}</b></div>
           <div>按上面算出来：<b>{{ sum === null ? '缺数字，算不出来' : fenText(sum) }}</b></div>
           <div v-if="totalOk" class="good">✓ 对得上</div>
-          <div v-else-if="totalOk === false" class="bad">对不上：可能读错了数字，或者漏了物资、运费，也可能合同有优惠。请仔细核对</div>
+          <div v-else-if="r.discount && diff === toScaled(r.discount, 2)" class="todo">合同有优惠，少收 {{ comma(r.discount) }} 元。填单后请在运费或单价里减掉，合计才和合同一样</div>
+          <div v-else-if="totalOk === false" class="bad"><template v-if="diff">相差 {{ fenText(diff < 0n ? -diff : diff) }} 元。</template>对不上：可能读错了数字，或者漏了物资、运费，也可能合同有优惠。请仔细核对</div>
           <div v-if="r.freight">运费：{{ comma(r.freight) }} 元</div>
           <div v-if="r.freightNote" class="todo">合同写着：{{ r.freightNote }}{{ r.freight ? '' : '。要付运费的，请在单子里填上' }}</div>
           <div v-if="r.expectedOn">预计到货日：{{ r.expectedOn }}</div>
@@ -271,7 +292,7 @@ const frequent = reactive({ suppliers: computed(() => props.form?.suppliers ?? [
     </template>
   </van-popup>
   <SupplierPicker v-model:show="supplierOpen" :frequent="frequent.suppliers" :preset="supplierPreset" @pick="supplier = $event" />
-  <MaterialPicker v-model:show="materialOpen" :frequent="frequent.materials" :used="used" :preset="materialPreset" @pick="rows[current]!.material = $event" />
+  <MaterialPicker v-model:show="materialOpen" :frequent="frequent.materials" :used="[]" :preset="materialPreset" @pick="rows[current]!.material = $event" />
 </template>
 
 <style scoped>

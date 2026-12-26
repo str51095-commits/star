@@ -32,6 +32,8 @@ const BOX_SCORE = 0.5;
 const UNCLIP = 1.6;
 const LINE_HEIGHT = 48;
 const TEXT_SCORE = 0.5;
+/** 模型没学会"檩"，总是在这几个字之间拿不准。后面跟着"条""托"时就是檩条、檩托 */
+const PURLIN = ['標', '檸', '檀', '棕', '擦'];
 
 export class Ocr {
   private constructor(
@@ -96,11 +98,17 @@ export class Ocr {
     let sum = 0;
     let n = 0;
     let prev = 0;
+    let purlin = 0;
     for (let t = 0; t < steps; t++) {
       let best = 0;
       for (let i = 1; i < classes; i++) if (p[t * classes + i]! > p[t * classes + best]!) best = i;
+      purlin = Math.max(purlin, PURLIN.reduce((a, k) => a + p[t * classes + this.keys.indexOf(k)]!, 0));
       if (best && best !== prev) {
-        text += this.keys[best] ?? '';
+        const ch = this.keys[best] ?? '';
+        if (PURLIN.includes(text.at(-1) ?? '') && /[条托]/.test(ch)) text = text.slice(0, -1) + '檩';
+        else if (purlin > 0.35 && /[条托]/.test(ch)) text += '檩';
+        if (!PURLIN.includes(ch)) purlin = 0;
+        text += ch;
         sum += p[t * classes + best]!;
         n++;
       }

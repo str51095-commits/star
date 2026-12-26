@@ -45,17 +45,20 @@ export interface Contract {
   freightNote: string;
   /** 运费写成表格里一行的，单独拿出来 */
   freight: string;
+  /** 合同写了优惠时，各项相加比合计多出来的钱 */
+  discount: string;
   expectedOn: string | null;
 }
 
 /** 合同里出现这个名字的一方是我们自己 */
 const US = /星昊/;
 
-type Column = 'seq' | 'name' | 'spec' | 'detail' | 'grade' | 'unit' | 'quantity' | 'price' | 'amount' | 'other';
+type Column = 'seq' | 'name' | 'spec' | 'detail' | 'grade' | 'length' | 'unit' | 'quantity' | 'price' | 'amount' | 'other';
 const HEADERS: Array<[Column, RegExp]> = [
   ['seq', /^(序号|编号|序)$/],
   ['other', /税率|税额|^税金|单(件|根|支|块|位)?重|备注|说明|品牌|厂家|产地|厂商|日期|交期|货期|质保/],
   ['price', /单价/],
+  ['length', /^(单根)?长度/],
   ['quantity', /数量|[件根块支片台]数|重量|总重|净重|吨位|总功率|合计功率|总容量|工程量/],
   ['amount', /金额|合价|总价|总计|价税合计|^小计|^合计([(（].*)?$/],
   ['name', /名称|^品名|^(产品|货物|货品|物资|材料|商品|设备|品种|品项|构件|部件|内容|采购内容)$/],
@@ -229,6 +232,8 @@ function completeHeader(head: Header, pieces: Piece[]): Header {
     bottom = Math.max(bottom, ...mine.map(level));
   }
   cols.sort((a, b) => a.x0 - b.x0);
+  // 只写了长度、没写数量的，长度就是数量
+  if (!cols.some((c) => c.key === 'quantity')) cols.filter((c) => c.key === 'length').forEach((c) => (c.key = 'quantity'));
   if (!cols.some((c) => c.key === 'name')) {
     const at = cols.findIndex((c) => c.key === 'quantity');
     const name = cols.slice(0, at).find((c) => c.key === 'other' && columnOf(c.text) === null) ?? cols.find((c) => c.key === 'detail') ?? cols.find((c) => c.key === 'spec');
@@ -256,7 +261,7 @@ interface Row {
 }
 
 /** 每一页：先找表头，再把下面的文字按列、按行放好 */
-function readTable(pages: Page[]): { items: ContractItem[]; totals: string[] } {
+function readTable(pages: Page[]): Array<{ items: ContractItem[]; total: string }> {
   const sections: Section[] = [];
   let open: Section | null = null;
   for (const page of pages) {
@@ -285,7 +290,7 @@ function readTable(pages: Page[]): { items: ContractItem[]; totals: string[] } {
   }
   const out = sections.map(finish).filter((x) => x.items.length);
   // 一张表里有好几个合计（小计、优惠后）时，以最后一个为准
-  return { items: out.flatMap((x) => x.items), totals: out.flatMap((x) => x.totals.slice(-1)) };
+  return out.map((x) => ({ items: x.items, total: x.totals.at(-1) ?? '' }));
 }
 
 const compact = (p: Piece) => p.text.replace(/\s/g, '');
@@ -552,7 +557,7 @@ function finish(s: Section): { items: ContractItem[]; totals: string[] } {
   const orNone = (k: Column): Array<Col | undefined> => (of(k).length ? of(k) : [undefined]);
   let pick: { q?: Col; p?: Col; a?: Col } = {};
   let top = -1;
-  for (const q of orNone('quantity'))
+  for (const q of [...orNone('quantity'), ...of('length')])
     for (const p of orNone('price'))
       for (const a of orNone('amount')) {
         const good = s.rows.filter((r) => check(numberCell(r, q, 3).value, numberCell(r, p, 6).value, numberCell(r, a, 2).value)).length;
@@ -586,7 +591,10 @@ function toItem(r: Row, pick: { q?: Col; p?: Col; a?: Col }, others: Col[], text
   // 名称没读出来的，数量和价钱都有才算一种，免得把别的数字当成物资
   if (!name && !(quantity && (unitPrice || amount))) return [];
   let unit = normalizeUnit(text(r, of('unit')).replace(/\s/g, '') || q.unit || unitOf(pick.q));
-  const spec = [text(r, of('spec')) || text(r, of('detail')), text(r, of('grade'))].filter(Boolean).join(' ').replace(OCR_PHI, 'φ').replace(/°℃/g, '℃').slice(0, 150);
+  // 同样的型材长度不同，价钱也不同，要写进规格里才分得开
+  const long = of('length').filter((c) => c !== pick.q).map((c) => ({ n: numberCell(r, c, 3), c }))[0];
+  const length = long?.n.value ? `长${long.n.value}${long.n.unit || unitOf(long.c)}` : '';
+  const spec = [text(r, of('spec')) || text(r, of('detail')), length, text(r, of('grade'))].filter(Boolean).join(' ').replace(OCR_PHI, 'φ').replace(/°℃/g, '℃').replace(/(?<=\d)\. (?=\d)/g, '.').slice(0, 150);
   let matches = check(quantity, unitPrice, amount);
 
   let pieces: ContractItem['pieces'] = null;
@@ -682,11 +690,12 @@ function joinLabels(pieces: Piece[]): Piece[] {
 
 /** 联系人和电话：只认落款里供应商那一边的 */
 function contactOf(pages: Page[], role: RegExp, name: string): { contact: string; phone: string } {
-  let contact = '';
-  let phone = '';
+  const found: Array<{ contact: string; phone: string }> = [];
   const plain = (t: string) => t.normalize('NFKC').replace(/\s/g, '');
   for (const raw of pages) {
     const page = { ...raw, pieces: joinLabels(raw.pieces) };
+    let contact = '';
+    let phone = '';
     const labels = page.pieces.flatMap((p) => {
       // 公章把"乙方"盖住时，看公司名称是哪一家的
       if (plain(p.text).includes(plain(name))) return [{ mine: true, x: p.cx - p.w / 2, y: p.cy }];
@@ -694,12 +703,15 @@ function contactOf(pages: Page[], role: RegExp, name: string): { contact: string
       const theirs = !mine && (SELLER.test(p.text.slice(0, 8)) || BUYER.test(p.text.slice(0, 8))) && /[:：]/.test(p.text);
       return mine || theirs ? [{ mine, x: p.cx - p.w / 2, y: p.cy }] : [];
     });
+    // 供应商自己的报价单：整页只有供应商一家，上面的联系人就是他们的
+    const words = page.pieces.map((p) => plain(p.text)).join('\n');
+    const letterhead = words.includes(plain(name)) && !US.test(words);
     for (const p of page.pieces) {
       const m = /^(联\s*系\s*人|委\s*托\s*代\s*理\s*人|代\s*理\s*人|电\s*话|联\s*系\s*电\s*话|联\s*系\s*方\s*式|手\s*机)(?:[^:：]{0,6}[:：]|(?=[\u4e00-\u9fa5]{2,3}$|\s*[01]\d))\s*(.*)$/.exec(p.text);
       if (!m) continue;
       const x = p.cx - p.w / 2;
       const owner = labels.filter((l) => l.y < p.cy + p.h * 0.5 && Math.abs(l.x - x) < page.width * 0.15).sort((a, b) => b.y - a.y)[0];
-      if (!owner?.mine) continue;
+      if (!owner?.mine && !letterhead) continue;
       const value = cleanText(m[2] || rightOf(page, p));
       const tel = /(?<!\d)(1[3-9]\d{9}|0\d{2,3}-?\d{7,8})(?!\d)/.exec(value.replace(/(?<=\d)\s(?=\d)/g, ''));
       if (tel) phone ||= tel[1]!;
@@ -708,45 +720,76 @@ function contactOf(pages: Page[], role: RegExp, name: string): { contact: string
         if (!/电话|签字|盖章|签章/.test(who)) contact ||= who;
       }
     }
+    found.push({ contact, phone });
   }
-  return { contact, phone };
+  // 人和电话都有的那一页最可靠
+  const both = found.find((f) => f.contact && f.phone);
+  return both ?? { contact: found.find((f) => f.contact)?.contact ?? '', phone: found.find((f) => f.phone)?.phone ?? '' };
 }
 
 // ---------- 汇总 ----------
 
+const sumOf = (list: ContractItem[]) =>
+  list.reduce((a, i) => a + (i.amount ? toScaled(i.amount, 2)! : i.quantity && i.unitPrice ? (toScaled(i.quantity, 6)! * toScaled(i.unitPrice, 6)! + 5n * 10n ** 9n) / 10n ** 10n : 0n), 0n);
+
+/** 合同正文一张汇总表、后面附几张明细表：汇总里的一行就是一张明细的合计，只留明细，不然算两遍 */
+function dropSummary(tables: Array<{ items: ContractItem[]; total: string }>, total: string): ContractItem[] {
+  const every = tables.flatMap((t) => t.items);
+  if (!total || tables.length < 2) return every;
+  const drop = new Set<ContractItem>();
+  for (const detail of tables) {
+    if (!Number(detail.total)) continue;
+    const row = tables.filter((t) => t !== detail).flatMap((t) => t.items).find((i) => !drop.has(i) && Number(i.amount) === Number(detail.total) && !detail.items.some((d) => drop.has(d)));
+    if (row) drop.add(row);
+  }
+  const rest = every.filter((i) => !drop.has(i));
+  // 去掉以后更接近合同总价，才说明真是重复的
+  const off = (list: ContractItem[]) => {
+    const d = sumOf(list) - toScaled(total, 2)!;
+    return d < 0n ? -d : d;
+  };
+  return off(rest) < off(every) ? rest : every;
+}
+
 export function parseContract(pages: Page[]): Contract {
-  const { items: rows, totals } = readTable(pages);
-  const isFreight = (i: ContractItem) => /^(运费|运输费|运杂费|物流费)/.test(i.name) && i.amount !== '';
-  const freightRow = rows.find(isFreight);
-  const all = rows.filter((i) => i !== freightRow);
+  const tables = readTable(pages);
   const lines = pages.flatMap((p) => p.pieces.map((x) => x.text));
 
   const words = lines.map((t) => CHINESE_MONEY.exec(t.replace(/\s/g, ''))?.[0]).filter((t): t is string => !!t);
   const inWords = words.map(chineseMoney).filter(Boolean).sort((a, b) => Number(b) - Number(a))[0] ?? '';
   // 有好几张表时：大写的总金额对得上其中一个或者全部相加，就用它；没写总金额的，把各表相加
+  const totals = tables.map((t) => t.total).filter(Boolean);
   const together = totals.reduce((a, t) => a + toScaled(t, 2)!, 0n);
   const total = totals.length > 1 ? (inWords && (totals.includes(inWords) || toScaled(inWords, 2) === together) ? inWords : fromScaled(together, 2)) : (totals[0] ?? inWords);
+  const rows = dropSummary(tables, total);
+  const isFreight = (i: ContractItem) => /^(运费|运输费|运杂费|物流费)/.test(i.name) && i.amount !== '';
+  const freight = rows.filter(isFreight).reduce((a, i) => a + toScaled(i.amount, 2)!, 0n);
+  const all = rows.filter((i) => !isFreight(i));
   const same = (a: string, b: string) => toScaled(a, 2) === toScaled(b, 2);
   let totalMatches: boolean | null = null;
+  let discount = '';
   if (total && all.length && all.every((i) => i.amount || (i.quantity && i.unitPrice))) {
-    const sum = all.reduce((a, i) => a + (i.amount ? toScaled(i.amount, 2)! : (toScaled(i.quantity, 6)! * toScaled(i.unitPrice, 6)! + 5n * 10n ** 9n) / 10n ** 10n), freightRow ? toScaled(freightRow.amount, 2)! : 0n);
-    totalMatches = sum === toScaled(total, 2);
+    const sum = sumOf(all) + freight;
+    const over = sum - toScaled(total, 2)!;
+    totalMatches = over === 0n;
+    if (over > 0n && over * 5n < sum && /优惠|折后|抹零/.test(lines.join('\n'))) discount = fromScaled(over, 2);
   }
   // 大写和小写不一样，说明有一个读错了
   if (total && inWords && !same(total, inWords)) totalMatches = false;
 
   const text = lines.join('\n');
-  const freight = [...text.matchAll(/[^。；;\n]*运\s*(?:输\s*|杂\s*)?费[^。；;\n]*/g)].map((m) => m[0].trim()).find((t) => t.length > 5) ?? '';
+  const freightNote = [...text.matchAll(/[^。；;\n]*运\s*(?:输\s*|杂\s*)?费[^。；;\n]*/g)].map((m) => m[0].trim()).find((t) => t.length > 5) ?? '';
   const day = /(?:交货|到货|供货|发货|送货)(?:日期|时间|期限|期)?[^。；;\n\d]{0,10}(20\d{2})\s*[年.\-/]\s*(\d{1,2})\s*[月.\-/]\s*(\d{1,2})/.exec(text);
   const on = day ? `${day[1]}-${day[2]!.padStart(2, '0')}-${day[3]!.padStart(2, '0')}` : null;
   const real = on !== null && !Number.isNaN(Date.parse(on)) && new Date(on).toISOString().startsWith(on);
   return {
     supplier: findSupplier(pages),
-    items: all.slice(0, 50),
+    items: all.slice(0, 100),
     total,
     totalMatches,
-    freightNote: cleanText(freight).replace(/^第?[一二三四五六七八九十]+[，,、.．条]\s*/, '').slice(0, 100),
-    freight: freightRow?.amount ?? '',
+    freightNote: cleanText(freightNote).replace(/^第?[一二三四五六七八九十]+[，,、.．条]\s*/, '').slice(0, 100),
+    freight: freight ? fromScaled(freight, 2) : '',
+    discount,
     expectedOn: real && on >= todayCN() ? on : null,
   };
 }

@@ -446,5 +446,7 @@ export interface ContractResult {
   totalMatches: boolean | null;
   freight: string;
   freightNote: string;
+  /** 合同写了优惠时，各项相加比合计多出来的钱 */
+  discount: string;
   expectedOn: string | null;
 }
