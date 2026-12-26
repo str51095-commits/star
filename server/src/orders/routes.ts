@@ -309,7 +309,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
       const o = await lockOrder(trx, id, auth);
       assertEditable(auth, o, b.rev);
       const r = await resolveContent(trx, b.content, true);
-      const { lines, freight, total } = checkSubmit(r, b.content);
+      const { lines, freight, discount, total } = checkSubmit(r, b.content);
       const ids = lines.map((l) => l.id);
       if (!b.confirmDuplicate) {
         const duplicates = await recentSame(trx, id, r.project!.id, ids);
@@ -347,6 +347,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
       await update(trx, o, {
         ...headerOf(r),
         freight: Number(freight),
+        discount: Number(discount),
         total: Number(total),
         status: 'pending',
         order_no: orderNo,
@@ -391,6 +392,8 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
     const lead = o.expected_on ? Math.max(0, daysUntil(o.expected_on, todayCN(o.submitted_at ?? o.created_at))) : null;
     return createDraft(auth, clientKey, {
       ...from,
+      // 优惠是那一次谈的，不带过来
+      discount: '0',
       projectId: project?.status === 'active' ? from.projectId : null,
       supplierId: supplier && ['new', 'normal'].includes(supplier.status) ? from.supplierId : null,
       expectedOn: lead === null ? null : addDays(todayCN(), lead),
@@ -409,6 +412,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
       supplierId: o.supplier_id,
       items: items.map((i) => ({ materialId: i.material_id, unitPrice: trimDecimal(i.unit_price, 2), quantity: trimDecimal(i.quantity), unitKey: '' })),
       freight: fromScaled(BigInt(o.freight), 2),
+      discount: fromScaled(BigInt(o.discount), 2),
       expectedOn: o.expected_on,
       deliveryType: o.delivery_type,
       address: o.address ?? '',
@@ -496,6 +500,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
           compare,
         })),
         freight: yuan(o.freight),
+        discount: yuan(o.discount),
         total: yuan(o.total),
         expectedOn: o.expected_on,
         deliveryType: o.delivery_type,
@@ -810,6 +815,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
         project: r.project,
         supplier: r.supplier && { ...r.supplier, statusLabel: SUPPLIER_STATUS_LABELS[r.supplier.status] },
         freight: yuan(o.freight),
+        discount: yuan(o.discount),
         total: yuan(o.total),
         urgent: !!o.urgent,
         urgentReason: o.urgent_reason,

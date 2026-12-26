@@ -7,7 +7,7 @@ import type { Compare } from '../types';
 /** 比上次涨跌多少、上次是谁家、最低和平均价。只提醒，不拦截。 */
 const props = defineProps<{ price: string; compare: Compare | null | undefined }>();
 defineEmits<{ history: [] }>();
-const c = computed(() => (props.compare ? change(props.price, props.compare.last) : null));
+const c = computed(() => (props.compare && Number(props.price) ? change(props.price, props.compare.last) : null));
 const dir = computed(() => (!c.value ? '' : c.value.diff.startsWith('+') ? 'up' : c.value.diff.startsWith('-') ? 'down' : ''));
 </script>
 

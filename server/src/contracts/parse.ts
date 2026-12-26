@@ -772,13 +772,20 @@ export function parseContract(pages: Page[]): Contract {
     const sum = sumOf(all) + freight;
     const over = sum - toScaled(total, 2)!;
     totalMatches = over === 0n;
-    if (over > 0n && over * 5n < sum && /优惠|折后|抹零/.test(lines.join('\n'))) discount = fromScaled(over, 2);
+    // 差额当成优惠要很确定：合同提到优惠，每一行自己都对得上，大小写金额也一样。不然可能是读错了数字
+    const sure = all.every((i) => i.matches !== false) && (!inWords || same(total, inWords));
+    if (sure && over > 0n && over * 5n < sum && /优惠|折后|抹零/.test(lines.join('\n'))) {
+      discount = fromScaled(over, 2);
+      totalMatches = true;
+    }
   }
   // 大写和小写不一样，说明有一个读错了
   if (total && inWords && !same(total, inWords)) totalMatches = false;
 
   const text = lines.join('\n');
-  const freightNote = [...text.matchAll(/[^。；;\n]*运\s*(?:输\s*|杂\s*)?费[^。；;\n]*/g)].map((m) => m[0].trim()).find((t) => t.length > 5) ?? '';
+  const freightLines = [...text.matchAll(/[^。；;\n]*运\s*(?:输\s*|杂\s*)?费[^。；;\n]*/g)].map((m) => m[0].trim()).filter((t) => t.length > 5);
+  // 写明谁出运费的那句最有用
+  const freightNote = freightLines.find((t) => /承担|负担|自理|支付/.test(t)) ?? freightLines[0] ?? '';
   const day = /(?:交货|到货|供货|发货|送货)(?:日期|时间|期限|期)?[^。；;\n\d]{0,10}(20\d{2})\s*[年.\-/]\s*(\d{1,2})\s*[月.\-/]\s*(\d{1,2})/.exec(text);
   const on = day ? `${day[1]}-${day[2]!.padStart(2, '0')}-${day[3]!.padStart(2, '0')}` : null;
   const real = on !== null && !Number.isNaN(Date.parse(on)) && new Date(on).toISOString().startsWith(on);

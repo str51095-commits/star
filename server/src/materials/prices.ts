@@ -43,7 +43,9 @@ export async function pricePoints(db: Conn, by: { materialIds?: number[]; suppli
     .innerJoin('materials as m', 'm.id', 'i.material_id')
     .select(['i.id', 'o.approved_at', 'i.unit_price', 'i.price_quantity', 'pr.name as project_name', 's.id as supplier_id', 's.name as supplier'])
     .select(['m.id as material_id', 'm.name', 'm.spec', 'm.price_unit'])
-    .where('o.status', 'in', APPROVED_STATUSES);
+    .where('o.status', 'in', APPROVED_STATUSES)
+    // 赠送的不算价格
+    .where('i.unit_price', '>', '0');
   if (materialIds) {
     imported = imported.where('p.material_id', 'in', materialIds);
     ordered = ordered.where('i.material_id', 'in', materialIds);

@@ -242,7 +242,7 @@ describe('回单', () => {
 describe('已付款未到货', () => {
   it('总经理、管理员、采购员、财务能看；金额不含运费；早到期的在前，过期的标出来', async () => {
     for (const c of [staff, warehouse]) expect((await c.get('/api/orders/unreceived')).statusCode).toBe(403);
-    const o = await approved({ items: [{ materialId: cable, unitPrice: '1.5', quantity: '3', unitKey: '' }] });
+    const o = await approved({ items: [{ materialId: cable, unitPrice: '1.5', quantity: '4', unitKey: '' }], discount: '1.5' });
     const was = (await gm.get('/api/orders/unreceived')).json();
     await pay(o.id, { confirmed: ['account_changed', 'holder_mismatch'] });
     await ctx.db.updateTable('purchase_orders').set({ expected_on: addDays(today, -2) }).where('id', '=', o.id).execute();

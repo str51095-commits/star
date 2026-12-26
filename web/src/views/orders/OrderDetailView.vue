@@ -162,7 +162,7 @@ const ensureId = async () => o.value.id;
           <van-tag :type="orderTag[o.status]" size="large">{{ o.statusLabel }}</van-tag>
         </div>
         <div class="money">{{ comma(o.total) }} <small>元</small></div>
-        <div class="muted">含运费 {{ comma(o.freight) }}</div>
+        <div class="muted">含运费 {{ comma(o.freight) }}<template v-if="Number(o.discount)">，已减优惠 {{ comma(o.discount) }}</template></div>
         <div v-if="o.urgent" class="note bad"><b>加急</b>：{{ o.urgentReason }}</div>
         <div v-if="o.rejectReason" class="note bad"><b>驳回原因</b>：{{ o.rejectReason }}</div>
         <div v-if="o.voidReason" class="note"><b>作废原因</b>：{{ o.voidReason }}<br /><span class="muted">{{ o.voidedBy }} · {{ fmtTime(o.voidedAt) }}</span></div>
@@ -205,6 +205,7 @@ const ensureId = async () => o.value.id;
           <b>{{ i.amount === null ? '—' : comma(i.amount) }}</b>
         </div>
         <CompareLine v-if="o.status !== 'voided'" :price="i.unitPrice" :compare="i.compare" @history="historyId = i.materialId" />
+        <van-tag v-if="i.unitPrice && !Number(i.unitPrice)" type="warning" plain size="medium">单价为 0（赠送）</van-tag>
         <van-tag v-if="i.change?.over && o.status !== 'voided'" type="danger" plain size="medium">涨价超过 10%</van-tag>
       </div>
 

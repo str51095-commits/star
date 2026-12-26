@@ -106,6 +106,8 @@ export const contentSchema = z.object({
     )
     .max(50, '一张单最多 50 种物资'),
   freight: short('运费', 30),
+  // 更新前就打开着的网页不会传这一项
+  discount: short('优惠', 30).default('0'),
   expectedOn: z.iso.date('预计到货日不正确').nullable(),
   deliveryType: z.enum(['warehouse', 'site']),
   address: short('收货地点', 200),
@@ -121,6 +123,7 @@ export function emptyContent(): OrderContent {
     supplierId: null,
     items: [],
     freight: '0',
+    discount: '0',
     expectedOn: null,
     deliveryType: 'warehouse',
     address: '',
@@ -205,11 +208,12 @@ function lineOf(i: OrderContent['items'][number], m: MaterialInfo): Line {
 }
 
 /** 没填完时也能算的合计，给列表显示用 */
-export function draftTotals(r: Resolved): { lines: Line[]; freight: bigint; total: bigint } {
+export function draftTotals(r: Resolved): { lines: Line[]; freight: bigint; discount: bigint; total: bigint } {
   const lines = r.content.items.map((i, n) => lineOf(i, r.materials[n]!));
   const freight = toScaled(r.content.freight || '0', 2) ?? 0n;
-  const total = lines.reduce((a, l) => a + (l.amount ?? 0n), freight);
-  return { lines, freight, total };
+  const discount = toScaled(r.content.discount || '0', 2) ?? 0n;
+  const total = lines.reduce((a, l) => a + (l.amount ?? 0n), freight) - discount;
+  return { lines, freight, discount, total: total > 0n ? total : 0n };
 }
 
 export function summaryOf(items: Array<{ name: string; quantity: string; stockUnit: string }>): string {
@@ -222,13 +226,14 @@ export function summaryOf(items: Array<{ name: string; quantity: string; stockUn
 /** 草稿存进采购单时，顺便更新列表要显示的几项 */
 export function headerOf(r: Resolved) {
   const c = r.content;
-  const { freight, total } = draftTotals(r);
+  const { freight, discount, total } = draftTotals(r);
   const cap = (v: bigint) => Number(v > MAX_TOTAL ? MAX_TOTAL : v);
   return {
     project_id: c.projectId,
     supplier_id: c.supplierId,
     summary: summaryOf(c.items.map((i, n) => ({ name: r.materials[n]!.name, quantity: i.quantity, stockUnit: r.materials[n]!.stockUnit }))),
     freight: cap(freight),
+    discount: cap(discount),
     total: cap(total),
     urgent: c.urgent ? 1 : 0,
     urgent_reason: c.urgent ? c.urgentReason || null : null,
@@ -278,7 +283,7 @@ export function checkHandoff(r: Resolved, original: OrderContent): void {
 }
 
 /** 提交审批前的完整检查，金额全部由服务器重新算 */
-export function checkSubmit(r: Resolved, original: OrderContent): { lines: CheckedLine[]; freight: bigint; total: bigint } {
+export function checkSubmit(r: Resolved, original: OrderContent): { lines: CheckedLine[]; freight: bigint; discount: bigint; total: bigint } {
   const c = r.content;
   checkProject(r);
   if (!r.supplier) throw badRequest('请选择供应商；不知道供应商的，可以交给采购员补充');
@@ -289,21 +294,26 @@ export function checkSubmit(r: Resolved, original: OrderContent): { lines: Check
     const label = `第 ${n + 1} 种物资"${fullName(m)}"`;
     const { price, quantity, factor, amount } = lineOf(i, m);
     if (price === null) throw badRequest(i.unitPrice ? `${label}的单价不对，请填数字，最多 6 位小数` : `${label}没有填单价`);
-    if (price <= 0n) throw badRequest(`${label}的单价要大于 0`);
     if (quantity! * factor >= 10n ** 21n) throw badRequest(`${label}的数量太大了，请核对`);
-    if (!amount) throw badRequest(`${label}的金额不到 1 分钱，请核对单价和数量`);
-    return { ...m, quantity: quantity!, price, priceQuantity: quantity! * factor, amount };
+    // 单价是 0 的是赠送
+    if (price > 0n && !amount) throw badRequest(`${label}的金额不到 1 分钱，请核对单价和数量`);
+    return { ...m, quantity: quantity!, price, priceQuantity: quantity! * factor, amount: amount! };
   });
   const freight = toScaled(c.freight || '0', 2);
   if (freight === null) throw badRequest('运费请填数字，最多 2 位小数；没有就填 0');
-  const total = lines.reduce((a, l) => a + l.amount, freight);
+  const discount = toScaled(c.discount || '0', 2);
+  if (discount === null) throw badRequest('优惠请填数字，最多 2 位小数；没有就填 0');
+  const goods = lines.reduce((a, l) => a + l.amount, 0n);
+  if (discount > goods) throw badRequest('优惠比物资的钱还多，请核对');
+  const total = goods + freight - discount;
+  if (total <= 0n) throw badRequest('总金额是 0，不用付款，请核对单价和优惠');
   if (total > MAX_TOTAL) throw badRequest('总金额太大了，请核对单价和数量');
   if (!c.expectedOn) throw badRequest('请选择预计到货日');
   if (c.expectedOn < todayCN()) throw badRequest('预计到货日已经过了，请重新选择');
   if (c.deliveryType === 'site' && !c.address) throw badRequest('送到项目现场的，请填写收货地点');
   if (!c.receiver) throw badRequest('请填写收货人');
   if (c.urgent && !c.urgentReason) throw badRequest('勾选了加急，请写明原因');
-  return { lines, freight, total };
+  return { lines, freight, discount, total };
 }
 
 export function assertSupplierUsable(s: { name: string; status: SupplierStatus }): void {

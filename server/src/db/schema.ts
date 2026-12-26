@@ -290,6 +290,7 @@ export interface OrderContent {
     unitKey: string;
   }>;
   freight: string;
+  discount: string;
   expectedOn: string | null;
   deliveryType: DeliveryType;
   address: string;
@@ -311,6 +312,7 @@ export interface PurchaseOrdersTable {
   supplier_id: number | null;
   summary: ColumnType<string, string | undefined, string>;
   freight: ColumnType<number, number | undefined, number>;
+  discount: ColumnType<number, number | undefined, number>;
   total: ColumnType<number, number | undefined, number>;
   urgent: ColumnType<number, number | undefined, number>;
   urgent_reason: string | null;

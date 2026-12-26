@@ -104,7 +104,15 @@ describe('复杂的表格', () => {
   it('分组标题、小计不算物资；优惠后的总价和各项相加不一样，要提醒', () => {
     const r = parseContract([page(...PARTIES, HEAD, '（一）电缆部分', '电缆|3×95|米|100|58|5800', '小计|||||5800', '（二）桥架部分', '桥架|200×100|米|10|30|300', '小计|||||300', '合计|||||6100', '优惠后总价|||||6000')]);
     expect(short(r)).toEqual(['电缆 3×95 米 100 58 5800 true', '桥架 200×100 米 10 30 300 true']);
-    expect(r).toMatchObject({ total: '6000', totalMatches: false });
+    expect(r).toMatchObject({ total: '6000', discount: '100', totalMatches: true });
+  });
+  it('拿不准的差额不当成优惠：有一行对不上、大小写金额不一样、合同没提优惠', () => {
+    const read = (row: string, ...end: string[]) => parseContract([page(...PARTIES, HEAD, row, '桥架|200×100|米|10|30|300', ...end)]);
+    const good = '电缆|3×95|米|100|58|5800';
+    expect(read(good, '优惠后合计|||||6000')).toMatchObject({ discount: '100', totalMatches: true });
+    expect(read('电缆|3×95|米|100|57|5800', '优惠后合计|||||6000')).toMatchObject({ discount: '', totalMatches: false });
+    expect(read(good, '优惠后合计|||||6000', '大写：陆仟零伍拾元整')).toMatchObject({ discount: '', totalMatches: false });
+    expect(read(good, '合计|||||6000')).toMatchObject({ discount: '', totalMatches: false });
   });
   it('一页两张表：都读，总价是两张相加', () => {
     const r = parseContract([page(...PARTIES, HEAD, '主机|A1|台|1|3200|3200', '合计|||||3200', '1.2 辅材', '材料名称|规格型号|单位|数量|单价|金额|备注', '网线|六类|箱|4|650|2600', '合计|||||2600', '合同总金额：人民币伍仟捌佰元整（￥5800.00）')]);
@@ -125,7 +133,7 @@ describe('复杂的表格', () => {
       quote(['檩条1|U41*41|4000|镀锌|根|5|80|400'], '400'),
     ]);
     expect(r.items.map((i) => [i.name, i.spec, i.quantity, i.amount])).toEqual([['檩条1', 'U41*41 长6000mm 镀锌', '10', '1000'], ['夹具', '铝', '100', '300'], ['檩条1', 'U41*41 长4000mm 镀锌', '5', '400']]);
-    expect(r).toMatchObject({ supplier: { name: seller, contact: '王小明', phone: '13900002222' }, total: '1800', freight: '120', discount: '20', totalMatches: false });
+    expect(r).toMatchObject({ supplier: { name: seller, contact: '王小明', phone: '13900002222' }, total: '1800', freight: '120', discount: '20', totalMatches: true });
   });
   it('只写长度、没写数量的，长度就是数量', () => {
     expect(short(parseContract([page(...PARTIES, '名称|规格|长度(米)|单价|金额', '电缆|3×95|100|58|5800')]))).toEqual(['电缆 3×95 米 100 58 5800 true']);

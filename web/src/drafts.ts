@@ -28,7 +28,8 @@ const keyOf = (d: { id: number | null }, userId: number) => `${PREFIX}${userId}-
 export function loadLocal(userId: number, id: number | null): LocalDraft | null {
   try {
     const d = JSON.parse(localStorage.getItem(keyOf({ id }, userId)) ?? 'null') as LocalDraft | null;
-    return d && d.userId === userId && d.content ? d : null;
+    // 更新前存在手机上的草稿没有"优惠"
+    return d && d.userId === userId && d.content ? { ...d, content: { ...d.content, discount: d.content.discount ?? '0' } } : null;
   } catch {
     return null;
   }

@@ -11,6 +11,7 @@ import * as m0003 from './migrations/0003_void_import.js';
 import * as m0004 from './migrations/0004_orders.js';
 import * as m0005 from './migrations/0005_notify.js';
 import * as m0006 from './migrations/0006_payments.js';
+import * as m0007 from './migrations/0007_discount.js';
 
 const MIGRATIONS: Record<string, Migration> = {
   '0001_login_permissions': m0001,
@@ -19,6 +20,7 @@ const MIGRATIONS: Record<string, Migration> = {
   '0004_orders': m0004,
   '0005_notify': m0005,
   '0006_payments': m0006,
+  '0007_discount': m0007,
 };
 
 /** 只能新增、不能修改的表 */

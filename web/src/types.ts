@@ -230,6 +230,8 @@ export interface OrderContent {
   supplierId: number | null;
   items: Array<{ materialId: number; unitPrice: string; quantity: string; unitKey: string }>;
   freight: string;
+  /** 总金额里已经减掉 */
+  discount: string;
   expectedOn: string | null;
   deliveryType: DeliveryType;
   address: string;
@@ -357,6 +359,7 @@ export interface OrderDetail {
     project: { id: number; name: string } | null;
     supplier: { id: number; name: string; status: SupplierRow['status']; statusLabel: string } | null;
     freight: string;
+    discount: string;
     total: string;
     urgent: boolean;
     urgentReason: string | null;

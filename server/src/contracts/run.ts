@@ -7,8 +7,8 @@ export type ContractReader = (file: Buffer) => Promise<ReadResult>;
 
 const CHILD = fileURLToPath(new URL('./child.js', import.meta.url));
 const TIMEOUT = 100_000;
-/** 读图片比较占内存，一次只读一份，最多再排 3 份 */
-const MAX_WAITING = 3;
+/** 读图片比较占内存，一次只读一份，最多再排 2 份，排太久网页会断开 */
+const MAX_WAITING = 2;
 let waiting = 0;
 let last: Promise<unknown> = Promise.resolve();
 

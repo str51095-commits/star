@@ -149,9 +149,14 @@ describe('提交前检查', () => {
     ['没选项目', { projectId: null }, '项目'],
     ['没选供应商', { supplierId: null }, '供应商'],
     ['没有物资', { items: [] }, '至少选一种'],
-    ['没单价', () => ({}), '单价'] as any,
+    ['没单价', () => ({ items: [item(cable, '', '1')] }), '单价'] as any,
     ['运费乱填', { freight: 'abc' }, '运费'],
     ['运费负数', { freight: '-5' }, '运费'],
+    ['优惠乱填', { discount: 'abc' }, '优惠'],
+    ['优惠负数', { discount: '-5' }, '优惠'],
+    ['优惠超过物资的钱', () => ({ items: [item(cable, '10', '1')], freight: '5', discount: '10.01' }), '优惠比物资'] as any,
+    ['总金额是 0', () => ({ items: [item(cable, '0', '1')] }), '总金额是 0'] as any,
+    ['单价负数', () => ({ items: [item(cable, '-1', '1')] }), '单价'] as any,
     ['没到货日', { expectedOn: null }, '到货日'],
     ['到货日过了', { expectedOn: addDays(todayCN(), -1) }, '已经过了'],
     ['现场没地点', { deliveryType: 'site' }, '收货地点'],
@@ -159,7 +164,7 @@ describe('提交前检查', () => {
     ['加急没原因', { urgent: true }, '原因'],
   ];
   it.each(cases)('%s', async (_n, over, msg) => {
-    const o = typeof over === 'function' ? { items: [item(cable, '', '1')] } : over;
+    const o = typeof over === 'function' ? (over as any)() : over;
     const d = await draft(staff, o);
     const r = await staff.post(`/api/orders/${d.id}/submit`, { rev: 1, content: content(o) });
     expect(r.statusCode).toBe(400);
@@ -470,5 +475,46 @@ describe('合同和报价单', () => {
     await expect(ctx.db.deleteFrom('purchase_orders').execute()).rejects.toThrow(/denied/);
     await expect(ctx.db.deleteFrom('purchase_order_items').execute()).rejects.toThrow(/denied/);
     await expect(ctx.db.updateTable('order_approvals').set({ reason: 'x' }).execute()).rejects.toThrow(/denied/);
+  });
+});
+
+describe('优惠和单价为 0', () => {
+  let gift: number;
+  beforeAll(async () => {
+    gift = (await staff.post('/api/materials', { name: '赠送夹具', spec: 'A', category: '其他', priceUnit: '套' })).json().id;
+  });
+  it('总金额减掉优惠；单价 0 能提交、能批，不进历史价格，也不影响以后对比', async () => {
+    const o = await submit(staff, { items: [item(cable, '10', '3'), item(gift, '0', '5')], freight: '2', discount: '1.62' });
+    const d = await get(gm, o.id);
+    expect(d.order).toMatchObject({ freight: '2.00', discount: '1.62', total: '30.38' });
+    expect(d.items[1]).toMatchObject({ unitPrice: '0.00', amount: '0.00', change: null });
+    expect((await gm.get('/api/orders/pending')).json().items.find((i: any) => i.id === o.id).total).toBe('30.38');
+    expect((await approve(o.id)).statusCode).toBe(200);
+    const saved = await ctx.db.selectFrom('purchase_orders').select(['approved_amount', 'discount']).where('id', '=', o.id).executeTakeFirstOrThrow();
+    expect(saved).toEqual({ approved_amount: 3038, discount: 162 });
+    const snap = await ctx.db.selectFrom('order_approvals').select('snapshot').where('order_id', '=', o.id).executeTakeFirstOrThrow();
+    expect(snap.snapshot).toMatchObject({ discount: '1.62', total: '30.38' });
+    expect((await staff.get(`/api/materials/${gift}`)).json().prices).toEqual([]);
+    expect((await staff.get(`/api/orders/compare?ids=${gift}`)).json().items).toEqual({});
+    // 以后正常买，不会拿 0 来比
+    const next = await submit(staff, { items: [item(gift, '3', '5')] });
+    expect((await get(gm, next.id)).items[0]).toMatchObject({ compare: null, change: null });
+    // 撤回修改时优惠还在；再来一单不带优惠
+    const again = (await staff.post(`/api/orders/${o.id}/copy`, { clientKey: key() })).json().id;
+    expect((await get(staff, again)).content).toMatchObject({ freight: '2', discount: '0' });
+    expect((await staff.post(`/api/orders/${o.id}/revise`)).statusCode).toBe(200);
+    expect((await get(staff, o.id)).content).toMatchObject({ discount: '1.62', items: [{ unitPrice: '10.00' }, { unitPrice: '0.00' }] });
+    for (const id of [o.id, next.id]) expect((await staff.post(`/api/orders/${id}/void`, { reason: '测试' })).statusCode).toBe(200);
+    await staff.post(`/api/orders/${again}/delete`);
+  });
+  it('更新前就打开着的网页、更新前的草稿没有优惠这一项，也能用', async () => {
+    const d = await draft(staff);
+    const row = await ctx.db.selectFrom('purchase_orders').select('draft').where('id', '=', d.id).executeTakeFirstOrThrow();
+    const { discount: _, ...old } = row.draft as any;
+    await ctx.db.updateTable('purchase_orders').set({ draft: JSON.stringify(old) }).where('id', '=', d.id).execute();
+    expect((await get(staff, d.id)).content.discount).toBe('0');
+    expect((await staff.post(`/api/orders/${d.id}/submit`, { rev: d.rev, content: content(), confirmDuplicate: true })).statusCode).toBe(200);
+    expect((await get(staff, d.id)).order).toMatchObject({ discount: '0.00', total: '55900.00' });
+    expect((await staff.post(`/api/orders/${d.id}/void`, { reason: '测试' })).statusCode).toBe(200);
   });
 });

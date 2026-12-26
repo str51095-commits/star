@@ -36,6 +36,7 @@ const c = reactive<OrderContent>({
   supplierId: null,
   items: [],
   freight: '0',
+  discount: '0',
   expectedOn: null,
   deliveryType: 'warehouse',
   address: '',
@@ -361,6 +362,8 @@ function pickMaterial(m: MaterialInfo) {
 }
 const historyId = ref(0);
 
+let contractFreight = '';
+let contractDiscount = '';
 /** 用合同里读出来的内容，换掉现在的供应商和物资；其他已经填好的不动 */
 function fillFromContract(r: ContractFill) {
   if (r.supplier) pickSupplier(r.supplier);
@@ -371,7 +374,11 @@ function fillFromContract(r: ContractFill) {
   }
   for (const i of r.items) materials.set(i.material.id, i.material);
   c.items = r.items.map((i) => ({ materialId: i.material.id, unitPrice: i.unitPrice, quantity: i.quantity, unitKey: unitKey(i.material) }));
-  if (r.freight) c.freight = r.freight;
+  // 换一份合同时，上一份合同的运费、优惠不能留着；自己填的不动
+  if (r.freight || c.freight === contractFreight) c.freight = r.freight || '0';
+  contractFreight = r.freight;
+  if (r.discount || c.discount === contractDiscount) c.discount = r.discount || '0';
+  contractDiscount = r.discount;
   if (r.expectedOn && !c.expectedOn) c.expectedOn = r.expectedOn;
   void refreshCompare();
 }
@@ -387,7 +394,11 @@ const lines = computed(() =>
     };
   }),
 );
-const total = computed(() => lines.value.reduce((a, l) => a + (l.fen ?? 0n), toScaled(c.freight || '0', 2) ?? 0n));
+const total = computed(() => {
+  const t = lines.value.reduce((a, l) => a + (l.fen ?? 0n), toScaled(c.freight || '0', 2) ?? 0n) - (toScaled(c.discount || '0', 2) ?? 0n);
+  return t > 0n ? t : 0n;
+});
+const isFree = (price: string) => toScaled(price, 6) === 0n;
 
 // ---------- 日期 ----------
 const dateOpen = ref(false);
@@ -521,6 +532,7 @@ const title = computed(() => ({ to_fill: '补充采购单', rejected: '修改采
           </label>
         </div>
         <CompareLine v-if="compares.has(i.materialId)" :price="i.unitPrice" :compare="compares.get(i.materialId)" @history="historyId = i.materialId" />
+        <div v-if="isFree(i.unitPrice)" class="free">单价是 0，按赠送处理，不算进历史价格</div>
         <div class="sum">
           <span v-if="lines[n]!.converted" class="muted">{{ comma(lines[n]!.converted!) }} {{ lines[n]!.m.priceUnit }}</span>
           <span>小计 <b>{{ lines[n]!.fen === null ? '—' : fenText(lines[n]!.fen!) }}</b></span>
@@ -533,6 +545,7 @@ const title = computed(() => ({ to_fill: '补充采购单', rejected: '修改采
       <div class="section-title">其他</div>
       <van-cell-group inset>
         <van-field v-model="c.freight" label="运费（元）" inputmode="decimal" placeholder="没有就填 0" maxlength="20" input-align="right" />
+        <van-field v-model="c.discount" label="优惠（元）" inputmode="decimal" placeholder="没有就填 0" maxlength="20" input-align="right" />
         <van-cell title="预计到货日" is-link :value="c.expectedOn ?? '请选择'" :class="{ blank: !c.expectedOn }" @click="openDate" />
         <van-cell title="收货地点">
           <van-radio-group v-model="c.deliveryType" direction="horizontal" class="radios">
@@ -593,6 +606,11 @@ const title = computed(() => ({ to_fill: '补充采购单', rejected: '修改采
 </template>
 
 <style scoped>
+.free {
+  margin-top: 6px;
+  font-size: 13px;
+  color: #b45309;
+}
 .save {
   font-size: 12px;
   color: var(--xh-text-3);

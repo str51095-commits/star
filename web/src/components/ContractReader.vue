@@ -4,6 +4,7 @@ export interface ContractFill {
   supplier: { id: number; name: string; status: string } | null;
   items: Array<{ material: MaterialInfo; unitPrice: string; quantity: string }>;
   freight: string;
+  discount: string;
   expectedOn: string | null;
 }
 </script>
@@ -92,13 +93,16 @@ function stockOf(i: Row): { unit: string; per: string } | null {
 /** 一键新增：有名称和单位的才行。组件要填"1 块等于多少 W"，单独新增 */
 const easy = (i: Row) => !i.off && !i.material && i.name !== '' && i.unit !== '' && !i.pieces && !/组件/.test(i.name);
 const newOnes = computed(() => rows.value.filter(easy));
+/** 同一种物资在合同里出现几次的，只算一种 */
+const kinds = computed(() => [...new Map(newOnes.value.map((i) => [`${i.name}|${i.spec}`.toLowerCase().replace(/\s/g, ''), i])).values()]);
+const freightClash = computed(() => !!Number(r.value?.freight) && /(卖|乙|供)方[^甲买需]{0,6}(承担|负担|支付)/.test(r.value?.freightNote ?? ''));
 const adding = ref(false);
 async function addAll() {
   const list = newOnes.value;
   try {
     await showConfirmDialog({
-      title: `新增 ${list.length} 种物资？`,
-      message: `${list.map((i) => `${i.name} ${i.spec}（${i.unit}）`).join('\n')}\n\n名称和规格请先和合同核对好。`,
+      title: `新增 ${kinds.value.length} 种物资？`,
+      message: `${kinds.value.map((i) => `${i.name} ${i.spec}（${i.unit}）`).join('\n')}\n\n名称和规格请先和合同核对好。`,
       messageAlign: 'left',
       confirmButtonText: '新增',
     });
@@ -154,7 +158,7 @@ const state = computed(() =>
         ? `合同按"${i.unit}"算，物资库里单价按"${i.material.priceUnit}"、数量按"${i.material.stockUnit}"算，${v.unitPrice !== i.unitPrice ? '单价' : ''}${v.unitPrice !== i.unitPrice && v.quantity !== i.quantity ? '和' : ''}${v.quantity !== i.quantity ? '数量' : ''}要自己填`
         : '';
     const free = v.unitPrice !== '' && toScaled(v.unitPrice, 6) === 0n;
-    return { problem: !i.material ? '还没选物资' : first && !samePrice ? `和第 ${same + 1} 项是同一种物资，但单价不一样。规格其实不同的请换一种；一样的请去掉一项` : '', note: note || (free ? '单价是 0，现在这样提交不了。请点"不要"去掉它，或者填上单价' : '') || (first ? `和第 ${same + 1} 项一样，填单时数量会加在一起` : '') };
+    return { problem: !i.material ? '还没选物资' : first && !samePrice ? `和第 ${same + 1} 项是同一种物资，但单价不一样。规格其实不同的请换一种；一样的请去掉一项，是赠送的可以把数量写进备注` : '', note: note || (free ? '单价是 0，按赠送处理' : '') || (first ? `和第 ${same + 1} 项一样，填单时数量会加在一起` : '') };
   }),
 );
 /** 同一种物资、同样单价的合成一项，数量相加 */
@@ -174,7 +178,7 @@ const left = computed(() => state.value.filter((s) => s.problem).length);
 
 /** 按填进去的内容算出来的合计，和合同合计比 */
 const sum = computed(() => {
-  let t = toScaled(r.value?.freight || '0', 2) ?? 0n;
+  let t = (toScaled(r.value?.freight || '0', 2) ?? 0n) - (toScaled(r.value?.discount || '0', 2) ?? 0n);
   for (const i of on.value) {
     const fen = lineFen(i.unitPrice, i.quantity, '1');
     if (fen === null) return null;
@@ -202,6 +206,7 @@ async function fill() {
     supplier: supplier.value,
     items: merged.value,
     freight: r.value!.freight,
+    discount: r.value!.discount,
     expectedOn: r.value!.expectedOn,
   });
   show.value = false;
@@ -244,9 +249,9 @@ const frequent = reactive({ suppliers: computed(() => props.form?.suppliers ?? [
           </div>
         </div>
 
-        <div class="section-title">物资（读到 {{ rows.length }} 种，请数一下和合同是不是一样多）</div>
+        <div class="section-title">物资（读到 {{ rows.length }} 行，请数一下和合同是不是一样多）</div>
         <van-empty v-if="!rows.length" image-size="60" description="没有读出物资表格，请自己填写，或换一张更清楚的" />
-        <div v-if="newOnes.length > 1" class="all"><van-button block round plain type="primary" :loading="adding" @click="addAll">把 {{ newOnes.length }} 种新物资一起加进物资库</van-button></div>
+        <div v-if="newOnes.length > 1" class="all"><van-button block round plain type="primary" :loading="adding" @click="addAll">把 {{ kinds.length }} 种新物资一起加进物资库</van-button></div>
         <div v-for="(i, n) in rows" :key="n" class="card" :class="{ off: i.off }">
           <div class="head">
             <div>
@@ -277,17 +282,18 @@ const frequent = reactive({ suppliers: computed(() => props.form?.suppliers ?? [
         <div class="card facts">
           <div>合同合计：<b>{{ r.total ? comma(r.total) : '没读出来' }}</b></div>
           <div>按上面算出来：<b>{{ sum === null ? '缺数字，算不出来' : fenText(sum) }}</b></div>
-          <div v-if="totalOk" class="good">✓ 对得上</div>
-          <div v-else-if="r.discount && diff === toScaled(r.discount, 2)" class="todo">合同有优惠，少收 {{ comma(r.discount) }} 元。填单后请在运费或单价里减掉，合计才和合同一样</div>
-          <div v-else-if="totalOk === false" class="bad"><template v-if="diff">相差 {{ fenText(diff < 0n ? -diff : diff) }} 元。</template>对不上：可能读错了数字，或者漏了物资、运费，也可能合同有优惠。请仔细核对</div>
+          <div v-if="r.discount" class="todo">已减优惠 {{ comma(r.discount) }} 元。这是物资加运费比合同合计多出来的钱，合同里提到了优惠，所以会填到"优惠"里，请对着合同确认</div>
+          <div v-if="totalOk" class="good">✓ {{ r.discount ? '减掉优惠后对得上' : '对得上' }}</div>
+          <div v-else-if="totalOk === false" class="bad"><template v-if="diff">相差 {{ fenText(diff < 0n ? -diff : diff) }} 元。</template>对不上：可能读错了数字，或者漏了物资、运费。请仔细核对</div>
           <div v-if="r.freight">运费：{{ comma(r.freight) }} 元</div>
+          <div v-if="freightClash" class="bad">合同写着卖方出运费，价格里却又列了运费，请和对方问清楚</div>
           <div v-if="r.freightNote" class="todo">合同写着：{{ r.freightNote }}{{ r.freight ? '' : '。要付运费的，请在单子里填上' }}</div>
           <div v-if="r.expectedOn">预计到货日：{{ r.expectedOn }}</div>
           <div class="muted">系统只读内容，不保存这份合同。</div>
         </div>
       </div>
       <div class="picker-foot">
-        <van-button block round type="primary" :disabled="!on.length || !!left || blocked || adding" @click="fill">{{ left ? `还有 ${left} 种物资要处理` : '填进采购单' }}</van-button>
+        <van-button block round type="primary" :disabled="!on.length || !!left || blocked || adding" @click="fill">{{ left ? `还有 ${left} 行物资要处理` : '填进采购单' }}</van-button>
       </div>
     </template>
   </van-popup>
