@@ -2,7 +2,7 @@
 # 正式使用前，清空测试时录的单据和库存（只能做一次）
 #   sudo bash deploy/clear-test-data.sh         只看会清空什么，不改动
 #   sudo bash deploy/clear-test-data.sh --yes   先备份，再清空
-# 员工账号、推送设置、供应商、物资、历史价格、项目都保留。
+# 只保留员工账号、推送设置、供应商、物资、历史价格。
 source "$(dirname "$0")/lib.sh"
 need_root
 need_env

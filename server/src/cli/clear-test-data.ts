@@ -47,7 +47,6 @@ const KEEP: Array<[table: string, label: string]> = [
   ['material_aliases', ''],
   ['imported_prices', '导入的历史价格'],
   ['import_batches', ''],
-  ['projects', '项目'],
   ['warehouses', ''],
   ['settings', ''],
   ['system_alerts', ''],
@@ -60,15 +59,17 @@ const KEEP: Array<[table: string, label: string]> = [
   ['kysely_migration', ''],
   ['kysely_migration_lock', ''],
 ];
-/** 这两张表只清一部分 */
+/** 这几张表只清一部分 */
 const PARTIAL: Array<[table: string, where: string]> = [
   // 供应商的资质文件留着
   [
     'attachments',
     `owner_type IN (${['order_contract', 'order_invoice', 'payment_receipt', 'delivery_photo', 'refund_receipt', 'expense_file', 'expense_receipt', 'project_list'].flatMap((t) => [`'${t}'`, `'${t}_new'`]).join(', ')})`,
   ],
-  // 员工、供应商、物资、项目自己的操作记录留着
-  ['operation_logs', `target_type IN ('order', 'expense', 'stock_request', 'stocktake') OR (target_type = 'project' AND action IN ('save_list', 'add_list_file'))`],
+  // 员工、供应商、物资自己的操作记录留着
+  ['operation_logs', `target_type IN ('order', 'expense', 'stock_request', 'stocktake', 'project')`],
+  // "仓库备货"是系统固定要用的，不能删
+  ['projects', 'is_stock = 0'],
 ];
 const DONE_KEY = 'test_data_cleared_at';
 
@@ -104,8 +105,10 @@ export async function clearTestData(o: ClearOptions): Promise<void> {
     log(o.run ? '清空以前：' : '会清空：');
     await show(CLEAR);
     log(`  上面这些单据的附件记录：${await count(c, ...PARTIAL[0]!)}`);
+    log(`  项目：${await count(c, ...PARTIAL[2]!)}`);
     log('会保留：');
     await show(KEEP);
+    log('  系统固定的"仓库备货"');
 
     if (!o.run) {
       const [recent] = await c.query<RowDataPacket[]>(
@@ -132,6 +135,7 @@ export async function clearTestData(o: ClearOptions): Promise<void> {
         removed[t] = r.affectedRows;
       }
       const after = await kept();
+      if ((await count(c, 'projects')) !== 1) throw new Error('"仓库备货"不见了');
       for (const [t] of KEEP) if (after[t] !== before[t]) throw new Error(`要保留的 ${t} 数量变了`);
       await c.query('INSERT INTO operation_logs (target_type, target_id, action, detail) VALUES (?, ?, ?, ?)', ['system', '0', 'clear_test_data', JSON.stringify(removed)]);
       await c.query("INSERT INTO settings (k, v) VALUES (?, DATE_FORMAT(CONVERT_TZ(NOW(), '+00:00', '+08:00'), '%Y-%m-%d %H:%i'))", [DONE_KEY]);

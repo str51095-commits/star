@@ -55,6 +55,9 @@ beforeAll(async () => {
   quali = (await ok(gm.post(`/api/suppliers/${supplier}/qualifications`, { type: 'license', name: '营业执照', expiresOn: null }))).id;
   await ok(gm.upload(`/api/suppliers/${supplier}/qualifications/${quali}/files?name=a.pdf`, PDF));
 
+  // 导入一条历史价格
+  const { insertId } = await ctx.db.insertInto('import_batches').values({ type: 'prices', file_name: 'x.xlsx', total_rows: 1, success_rows: 1, skipped_rows: 0, failed_rows: 0, imported_by: 1 }).executeTakeFirstOrThrow();
+  await ctx.db.insertInto('imported_prices').values({ batch_id: Number(insertId), material_id: material, supplier_id: supplier, purchased_on: '2026-01-01', unit_price: '2.5', quantity: null, project_name: 'A 厂房' }).execute();
   // 总经理收微信推送
   await ctx.db.updateTable('users').set({ push_mode: 'owner' }).where('phone', '=', '13800000003').execute();
   // 每一种单据都录一点
@@ -91,7 +94,7 @@ beforeAll(async () => {
 afterAll(() => ctx.close());
 
 const GONE = ['purchase_orders', 'purchase_order_items', 'order_approvals', 'payments', 'supplier_bank_accounts', 'deliveries', 'delivery_items', 'order_exceptions', 'stock', 'stock_docs', 'stock_doc_items', 'stock_ledger', 'stock_requests', 'stock_request_items', 'stocktakes', 'stocktake_items', 'expenses', 'expense_payments', 'project_lists', 'project_list_items', 'notify_messages', 'notify_attempts'];
-const STAY = ['users', 'user_roles', 'suppliers', 'supplier_qualifications', 'materials', 'projects', 'warehouses', 'sessions', 'doc_sequences'];
+const STAY = ['users', 'user_roles', 'suppliers', 'supplier_qualifications', 'materials', 'imported_prices', 'warehouses', 'sessions', 'doc_sequences'];
 
 describe('正式使用前清空测试数据', () => {
   it('不加 --yes 只看，不改动', async () => {
@@ -101,6 +104,8 @@ describe('正式使用前清空测试数据', () => {
     const text = await run(false);
     expect(text).toContain('采购单（含草稿）：1');
     expect(text).toContain('员工账号：4');
+    expect(text).toContain('项目：1');
+    expect(text).toContain('导入的历史价格：1');
     expect(text).toMatch(/CG\d{8}-01 {2}李四 {2}电缆 100 米/);
     expect(text).toContain('什么都没有改');
     for (const t of GONE) expect(await count(t), t).toBeGreaterThan(0);
@@ -116,22 +121,26 @@ describe('正式使用前清空测试数据', () => {
     expect(await count('purchase_orders')).toBe(1);
   });
 
-  it('单据和库存清空，员工、供应商、物资、项目和它们的附件、记录都还在', async () => {
+  it('单据、库存、项目清空，员工、供应商、物资、历史价格和它们的附件、记录都还在', async () => {
     const before = await Promise.all(STAY.map(count));
     expect(await run(true)).toContain('✓ 测试数据已清空');
     for (const t of GONE) expect(await count(t), t).toBe(0);
     expect(await Promise.all(STAY.map(count))).toEqual(before);
+    expect(await ctx.db.selectFrom('imported_prices').select(['unit_price', 'project_name']).where('voided_at', 'is', null).execute()).toMatchObject([{ project_name: 'A 厂房' }]);
     expect((await ctx.db.selectFrom('users').select('push_mode').where('phone', '=', '13800000003').executeTakeFirstOrThrow()).push_mode).toBe('owner');
     expect((await ctx.db.selectFrom('attachments').select(['owner_type', 'owner_id']).execute())).toEqual([{ owner_type: 'supplier_qualification', owner_id: quali }]);
     const logs = await ctx.db.selectFrom('operation_logs').select(['target_type', 'action']).execute();
     expect(new Set(logs.map((l) => l.target_type))).toEqual(new Set(['user', 'supplier', 'material', 'project', 'system'].filter((t) => logs.some((l) => l.target_type === t))));
-    expect(logs.filter((l) => l.target_type === 'project').map((l) => l.action)).toEqual(['create', 'set_manager']);
+    expect(logs.filter((l) => l.target_type === 'project')).toEqual([]);
+    expect((await ctx.db.selectFrom('projects').select(['is_stock']).execute())).toEqual([{ is_stock: 1 }]);
     expect(logs.filter((l) => l.target_type === 'system')).toHaveLength(1);
   });
 
   it('清空以后接着能用：不用重新登录，单号接着编，页面都是空的', async () => {
     expect((await ok(gm.get('/api/stats'))).total).toMatchObject({ orders: 0, approved: '0.00', expenses: '0.00' });
-    expect((await ok(gm.get(`/api/projects/${project}`)))).toMatchObject({ project: { manager: '李四' }, list: null, spending: { total: '0.00', used: '0.00' } });
+    expect((await ok(gm.get('/api/projects?all=1'))).items).toHaveLength(1);
+    // 原来的项目名空出来了，可以重新建
+    project = (await ok(gm.post('/api/projects', { name: 'A 厂房' }))).id;
     expect((await ok(gm.get('/api/todos'))).items.filter((x: any) => /order|expense|stock/.test(x.key))).toEqual([]);
     expect((await submit('10')).orderNo).toMatch(/-02$/);
   });
