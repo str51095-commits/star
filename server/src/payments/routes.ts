@@ -3,7 +3,7 @@ import { sql, type Selectable, type Transaction } from 'kysely';
 import { z } from 'zod';
 import { requireRole } from '../auth/guards.js';
 import type { DB } from '../db/index.js';
-import type { Database, OrderStatus, PurchaseOrdersTable } from '../db/schema.js';
+import type { Database, PurchaseOrdersTable } from '../db/schema.js';
 import { MAX_FILE, saveAttachment, storageOrFail } from '../files/attachments.js';
 import type { FileStorage } from '../files/storage.js';
 import { daysUntil, todayCN } from '../lib/dates.js';
@@ -13,11 +13,11 @@ import { idParam, pageQuery } from '../lib/params.js';
 import type { SecretBox } from '../lib/secretbox.js';
 import { cleanText } from '../lib/text.js';
 import { parse } from '../lib/validate.js';
-import { ORDER_STATUS_LABELS, yuan } from '../orders/service.js';
+import { stale, UNRECEIVED, yuan } from '../orders/service.js';
+import { awaitingFen, isAwaiting } from '../receiving/service.js';
 import { contextOf, lastAccount, payWarnings, RECEIPT_FILE, saveAccount } from './service.js';
 
 type Order = Selectable<PurchaseOrdersTable>;
-const stale = (o: Order) => conflict(`这张单已经变成"${ORDER_STATUS_LABELS[o.status]}"了，请刷新后再看`, { status: o.status, orderNo: o.order_no });
 const line = (label: string, max: number) =>
   z
     .string(`请填写${label}`)
@@ -41,9 +41,6 @@ const paySchema = z.object({
   /** 已经看过并确认核实的提醒 */
   confirmed: z.array(z.string().max(30)).max(5).default([]),
 });
-
-/** 付过款、货还没到齐的单 */
-const UNRECEIVED: OrderStatus[] = ['to_receive', 'partial'];
 
 export async function paymentRoutes(app: FastifyInstance, opts: { db: DB; storage: FileStorage | null; box: SecretBox }) {
   const { db, storage, box } = opts;
@@ -130,6 +127,8 @@ export async function paymentRoutes(app: FastifyInstance, opts: { db: DB; storag
     await db.transaction().execute(async (trx) => {
       const o = await lockOrder(trx, id);
       if (o.status !== 'to_receive') throw stale(o);
+      const exception = await trx.selectFrom('order_exceptions').select('id').where('order_id', '=', id).where('voided_at', 'is', null).limit(1).executeTakeFirst();
+      if (exception) throw badRequest('这张单已经登记了到货异常，付款登记不能作废了');
       const p = await trx.selectFrom('payments').selectAll().where('order_id', '=', id).where('voided_at', 'is', null).forUpdate().executeTakeFirstOrThrow();
       const voided = { voided_by: auth.userId, voided_at: new Date(), void_reason: reason };
       await trx.updateTable('payments').set(voided).where('id', '=', p.id).execute();
@@ -156,11 +155,11 @@ export async function paymentRoutes(app: FastifyInstance, opts: { db: DB; storag
     requireRole(req, 'gm', 'buyer', 'finance');
     const { limit, offset } = pageQuery(req);
     const today = todayCN();
-    const base = db.selectFrom('purchase_orders as o').where('o.status', 'in', UNRECEIVED);
+    const base = db.selectFrom('purchase_orders as o').where('o.status', 'in', UNRECEIVED).where(isAwaiting);
     const sum = await base
       .select([
         sql<number>`count(*)`.as('n'),
-        sql<string>`coalesce(sum(o.total - o.freight), 0)`.as('amount'),
+        sql<string>`coalesce(sum(${awaitingFen}), 0)`.as('amount'),
         sql<number>`coalesce(sum(o.expected_on < ${today}), 0)`.as('overdue'),
       ])
       .executeTakeFirstOrThrow();
@@ -169,7 +168,8 @@ export async function paymentRoutes(app: FastifyInstance, opts: { db: DB; storag
       .leftJoin('projects as p', 'p.id', 'o.project_id')
       .leftJoin('suppliers as s', 's.id', 'o.supplier_id')
       .innerJoin('users as u', 'u.id', 'o.created_by')
-      .select(['o.id', 'o.order_no', 'o.summary', 'o.total', 'o.freight', 'o.expected_on', 'y.paid_on', 'p.name as project', 's.name as supplier', 'u.name as creator'])
+      .select(['o.id', 'o.order_no', 'o.summary', 'o.status', 'o.expected_on', 'y.paid_on', 'p.name as project', 's.name as supplier', 'u.name as creator'])
+      .select(awaitingFen.as('amount'))
       .orderBy('o.expected_on')
       .orderBy('o.id')
       .limit(limit)
@@ -186,7 +186,8 @@ export async function paymentRoutes(app: FastifyInstance, opts: { db: DB; storag
         project: o.project,
         supplier: o.supplier,
         creator: o.creator,
-        amount: yuan(o.total - o.freight),
+        amount: yuan(BigInt(o.amount)),
+        partial: o.status === 'partial',
         paidOn: o.paid_on,
         expectedOn: o.expected_on,
         overdueDays: o.expected_on ? Math.max(0, -daysUntil(o.expected_on, today)) : 0,

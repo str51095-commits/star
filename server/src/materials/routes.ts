@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { sql, type ExpressionBuilder } from 'kysely';
+import { sql, type ExpressionBuilder, type Transaction } from 'kysely';
 import { z } from 'zod';
 import { hasRole, requireRole, requireUser } from '../auth/guards.js';
 import type { DB } from '../db/index.js';
@@ -10,6 +10,7 @@ import { writeLog } from '../lib/oplog.js';
 import { idParam, pageQuery } from '../lib/params.js';
 import { cleanText, isDuplicate, materialKey, normalizeUnit, searchPatterns } from '../lib/text.js';
 import { parse } from '../lib/validate.js';
+import { mergeStock } from '../stock/service.js';
 import { pricePoints, usedInOrders } from './prices.js';
 import { applyAliases, CATEGORIES, insertMaterial, priceHistory, priceStats, refreshSearch } from './service.js';
 
@@ -60,6 +61,22 @@ async function duplicateError(db: DB, name: string, spec: string) {
     return conflict(`这种物资已经合并到"${row.target_name} ${row.target_spec}"了，请直接用那一条`, { existingId: row.target_id });
   }
   return conflict('物资库里已经有名称和规格一样的物资了', row ? { existingId: row.id } : undefined);
+}
+
+/** 库存单位能不能改：仓库里还有货，或者有没走完的采购单，改了数量就对不上了 */
+async function stockUnitInUse(trx: Transaction<Database>, id: number, next: string): Promise<string | null> {
+  const s = await trx.selectFrom('stock').select('quantity').where('material_id', '=', id).where('quantity', '>', '0').executeTakeFirst();
+  if (s) return '仓库里还有这种物资，库存单位不能改，否则数量就对不上了';
+  const o = await trx
+    .selectFrom('purchase_order_items as i')
+    .innerJoin('purchase_orders as o', (j) => j.onRef('o.id', '=', 'i.order_id').onRef('o.version', '=', 'i.version'))
+    .select('o.order_no')
+    .where('i.material_id', '=', id)
+    .where('i.stock_unit', '!=', next)
+    .where('o.status', 'in', ['pending', 'to_pay', 'to_receive', 'partial'])
+    .limit(1)
+    .executeTakeFirst();
+  return o ? `采购单 ${o.order_no} 还没走完，用的是现在的库存单位，等货到齐了再改` : null;
 }
 
 export async function materialRoutes(app: FastifyInstance, opts: { db: DB }) {
@@ -209,6 +226,10 @@ export async function materialRoutes(app: FastifyInstance, opts: { db: DB }) {
           const used = await trx.selectFrom('imported_prices').select('id').where('material_id', '=', id).where('voided_at', 'is', null).limit(1).executeTakeFirst();
           if (used || (await usedInOrders(trx, id))) throw badRequest('这种物资已经有历史价格或采购单，计价单位不能再改，否则以前的价格就对不上了');
         }
+        if (old.stock_unit !== units.stockUnit) {
+          const why = await stockUnitInUse(trx, id, units.stockUnit);
+          if (why) throw badRequest(why);
+        }
         const next = {
           name: b.name,
           spec: b.spec,
@@ -257,7 +278,8 @@ export async function materialRoutes(app: FastifyInstance, opts: { db: DB }) {
     const id = idParam(req);
     const { intoId } = parse(z.object({ intoId: z.number('请选择要保留的物资').int().positive() }), req.body);
     if (id === intoId) throw badRequest('不能和自己合并');
-    await db.transaction().execute(async (trx) => {
+    // 和验收入库同时发生时只排队、不会互相卡死
+    await db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
       // 总是按编号从小到大加锁，两个人同时合并也不会互相卡住
       const rows = await trx.selectFrom('materials').selectAll().where('id', 'in', [id, intoId]).orderBy('id').forUpdate().execute();
       const from = rows.find((r) => r.id === id);
@@ -292,6 +314,8 @@ export async function materialRoutes(app: FastifyInstance, opts: { db: DB }) {
         .set({ original_material_id: sql`coalesce(original_material_id, material_id)`, material_id: intoId })
         .where('material_id', '=', id)
         .execute();
+
+      await mergeStock(trx, id, intoId, into.stock_unit, auth.userId);
 
       const [fromAliases, intoAliases] = await Promise.all(
         [id, intoId].map((m) =>

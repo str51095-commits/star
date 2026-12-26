@@ -25,6 +25,8 @@ const EVENT_LABELS: Record<NotifyEvent, string> = {
   to_pay: '待付款',
   approved: '已批准',
   rejected: '已驳回',
+  overdue: '到货超期',
+  invoice: '待传发票',
   test: '测试',
 };
 

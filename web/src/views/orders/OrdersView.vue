@@ -19,6 +19,9 @@ const FILTERS = [
   { label: '没提交的', value: 'draft,to_fill,rejected,revising' },
   { label: '待审批', value: 'pending' },
   { label: '待付款', value: 'to_pay' },
+  { label: '待到货', value: 'to_receive,partial' },
+  { label: '待补发票', value: 'to_invoice' },
+  { label: '已完成', value: 'done' },
   { label: '已作废', value: 'voided' },
 ];
 // 条件放在网址里，看完单据返回时还在
@@ -72,6 +75,10 @@ async function copy(o: OrderRow) {
           <b class="sum"><span v-if="o.urgent" class="danger-text">加急｜</span>{{ o.summary || '还没选物资' }}</b>
           <van-tag :type="orderTag[o.status]" size="medium">{{ o.statusLabel }}</van-tag>
         </div>
+        <div v-if="o.overdueDays || o.exception" class="tags marks">
+          <van-tag v-if="o.overdueDays" type="danger" plain size="medium">到货超期 {{ o.overdueDays }} 天</van-tag>
+          <van-tag v-if="o.exception" type="warning" plain size="medium">有异常</van-tag>
+        </div>
         <div class="muted small">{{ o.project ?? '没选项目' }} · {{ o.supplier ?? '没选供应商' }}</div>
         <div class="line foot">
           <span class="muted small">{{ o.orderNo ?? '草稿' }} · {{ scope === 'all' ? `${o.creator} · ` : '' }}{{ fmtRelative(o.time) }}</span>
@@ -102,6 +109,9 @@ async function copy(o: OrderRow) {
 .sum {
   font-size: 16px;
   word-break: break-all;
+}
+.marks {
+  margin-top: 6px;
 }
 .small {
   margin-top: 6px;

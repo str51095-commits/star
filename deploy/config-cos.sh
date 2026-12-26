@@ -6,7 +6,7 @@ source "$(dirname "$0")/lib.sh"
 need_root
 need_env
 
-echo "需要准备（部署说明第 6 步教你在腾讯云控制台创建）："
+echo "需要准备（部署指南第 7 步教你在腾讯云控制台创建）："
 echo "  - 子用户的 SecretId 和 SecretKey"
 echo "  - 两个私有存储桶的名称，例如 xh-backup-1250000000、xh-files-1250000000"
 echo
@@ -47,7 +47,9 @@ env_set COS_FILES_BUCKET "$fb"
 green "✓ 已保存到 .env"
 
 step "检查 COS 能不能用"
+ok=
 if dc run --rm --no-deps worker node dist/cli/check-cos.js; then
+  ok=1
   green "✓ COS 设置正确"
 else
   red "COS 检查没通过，请按上面的提示改正后重新运行这个脚本"
@@ -55,4 +57,9 @@ fi
 
 step "让程序用上新设置"
 dc up -d app worker
-green "✓ 完成。已有的备份 10 分钟内会自动上传到备份存储桶。"
+if [ -n "$ok" ]; then
+  green "✓ 完成。已有的备份 10 分钟内会自动上传到备份存储桶。"
+else
+  red "设置已经保存，但是还不能用。请按上面的提示改正后重新运行。"
+  exit 1
+fi

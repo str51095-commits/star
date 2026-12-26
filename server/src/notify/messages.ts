@@ -1,8 +1,10 @@
 import { sql } from 'kysely';
 import type { NotifyEvent, Role } from '../db/schema.js';
+import { daysUntil, todayCN } from '../lib/dates.js';
 import { sha256 } from '../lib/tokens.js';
 import type { Conn } from '../materials/service.js';
-import { yuan } from '../orders/service.js';
+import { UNRECEIVED, yuan } from '../orders/service.js';
+import { isAwaiting } from '../receiving/service.js';
 
 /** 正文里的网址先用这个占位，发送时换成系统网址 */
 export const BASE = '{{BASE}}';
@@ -23,6 +25,8 @@ interface OrderInfo {
   total: number;
   urgent: number;
   reject_reason: string | null;
+  /** 过了预计到货日几天 */
+  overdue?: number;
 }
 
 /** 普通账号在微信里只看得到标题，所以关键信息都在标题里；最多 100 字，单号一定保留 */
@@ -38,6 +42,8 @@ export function orderTitle(event: Exclude<NotifyEvent, 'test'>, o: OrderInfo): s
     to_pay: ['待付款', what, project, money, no],
     approved: ['已批准', what, money, no],
     rejected: ['已驳回', no, `原因：${mask(o.reject_reason ?? '')}`],
+    overdue: ['到货超期', what, project, `已超 ${o.overdue ?? 0} 天`, no],
+    invoice: ['待传发票', no, project],
   }[event];
   return cut([...(o.urgent ? ['加急'] : []), ...parts].join('｜'), 100);
 }
@@ -80,25 +86,26 @@ export async function enqueue(db: Conn, m: NewMessage): Promise<number | null> {
 function receivers(db: Conn) {
   return db.selectFrom('users as u').select(['u.id', 'u.name']).where('u.status', '=', 'active').where('u.push_mode', '!=', 'none');
 }
-function withRole(db: Conn, role: Role) {
+function withRole(db: Conn, ...roles: Role[]) {
   return receivers(db)
     .innerJoin('user_roles as r', 'r.user_id', 'u.id')
-    .where('r.role', '=', role)
+    .where('r.role', 'in', roles)
     .where('r.revoked_at', 'is', null)
+    .distinct()
     .orderBy('u.id')
     .execute();
 }
 
-const LINK_TEXT = { pending: '去审批', remind: '去审批', to_fill: '去补充', to_pay: '去查看', approved: '去查看', rejected: '去修改' } as const;
+const LINK_TEXT = { pending: '去审批', remind: '去审批', to_fill: '去补充', to_pay: '去查看', approved: '去查看', rejected: '去修改', overdue: '去查看', invoice: '去上传' } as const;
 
 /** 单据有变化时调用，和改单据在同一个事务里：单据没改成，消息也不会发 */
-export async function notifyOrder(db: Conn, orderId: number, event: Exclude<NotifyEvent, 'test'>): Promise<void> {
+export async function notifyOrder(db: Conn, orderId: number, event: Exclude<NotifyEvent, 'test'>, extra: { overdue?: number; dedupe?: string } = {}): Promise<void> {
   const o = await db
     .selectFrom('purchase_orders as o')
     .leftJoin('projects as p', 'p.id', 'o.project_id')
     .innerJoin('users as c', 'c.id', 'o.created_by')
     .leftJoin('users as s', 's.id', 'o.submitted_by')
-    .select(['o.order_no', 'o.version', 'o.summary', 'o.total', 'o.urgent', 'o.reject_reason', 'o.created_by', 'o.submitted_by', 'o.submitted_at'])
+    .select(['o.order_no', 'o.version', 'o.summary', 'o.total', 'o.urgent', 'o.reject_reason', 'o.created_by', 'o.submitted_by', 'o.submitted_at', 'o.expected_on'])
     .select(['p.name as project', 'c.name as creator', 's.name as submitter'])
     .where('o.id', '=', orderId)
     .executeTakeFirstOrThrow();
@@ -109,19 +116,24 @@ export async function notifyOrder(db: Conn, orderId: number, event: Exclude<Noti
         ? await withRole(db, 'buyer')
         : event === 'to_pay'
           ? await withRole(db, 'finance')
+          : event === 'overdue'
+            ? await withRole(db, 'buyer', 'gm')
+          : event === 'invoice'
+            ? await receivers(db).where('u.id', '=', o.created_by).execute()
           : // 审批结果给提交人；采购员帮忙补充后提交的，两个人都通知
             await receivers(db)
               .where('u.id', 'in', [...new Set([o.created_by, o.submitted_by ?? o.created_by])])
               .orderBy('u.id')
               .execute();
   if (!to.length) return;
-  const title = orderTitle(event, { ...o, order_no: o.order_no! });
+  const title = orderTitle(event, { ...o, order_no: o.order_no!, overdue: extra.overdue });
   const url = `${BASE}/o/${o.order_no}`;
   const lines = [
     `提交人：${o.creator}${o.submitter && o.submitter !== o.creator ? `（${o.submitter} 补充）` : ''}`,
     // 交给采购员补充的还没有提交审批，写交过来的时间
     `提交时间：${timeCN(event === 'to_fill' ? new Date() : (o.submitted_at ?? new Date()))}`,
   ];
+  if (event === 'overdue') lines.push(`预计到货日：${o.expected_on}`);
   if (event === 'rejected') lines.push(`驳回原因：${mask(o.reject_reason ?? '')}`);
   for (const u of to) {
     // 每人各发一条，写上收件人，内容就各不相同，不会碰到"同样内容 1 小时 3 条"的限制
@@ -131,10 +143,11 @@ export async function notifyOrder(db: Conn, orderId: number, event: Exclude<Noti
       userId: u.id,
       title,
       content,
-      urgent: !!o.urgent,
+      // 夜里不为到货和发票打扰人
+      urgent: !!o.urgent && event !== 'overdue' && event !== 'invoice',
       orderId,
       orderVersion: o.version,
-      dedupeKey: event === 'remind' ? `remind:${orderId}:${o.version}:${u.id}` : undefined,
+      dedupeKey: event === 'remind' ? `remind:${orderId}:${o.version}:${u.id}` : extra.dedupe && `${event}:${orderId}:${extra.dedupe}:${u.id}`,
     });
   }
 }
@@ -153,6 +166,46 @@ export async function enqueueReminders(db: Conn, now = new Date()): Promise<void
     .limit(50)
     .execute();
   for (const o of rows) await notifyOrder(db, o.id, 'remind');
+}
+
+/** 上午 9 点以后才放进队列；放进去以后夜里不会发 */
+const hourCN = (now: Date) => new Date(now.getTime() + 8 * 3600_000).getUTCHours();
+
+/** 到货超期：过了预计到货日第二天上午提醒一次，之后每 3 天一次，直到到齐（B10） */
+export async function enqueueOverdue(db: Conn, now = new Date()): Promise<void> {
+  if (hourCN(now) < 9) return;
+  const today = todayCN(now);
+  const rows = await db
+    .selectFrom('purchase_orders as o')
+    .select(['o.id', 'o.expected_on'])
+    .where('o.status', 'in', UNRECEIVED)
+    .where('o.expected_on', '<', today)
+    .where(isAwaiting)
+    .orderBy('o.expected_on')
+    .limit(200)
+    .execute();
+  for (const o of rows) {
+    const days = -daysUntil(o.expected_on!, today);
+    const round = Math.floor((days - 1) / 3);
+    const dedupe = `${o.expected_on}:${round}`;
+    const sent = await db.selectFrom('notify_messages').select('id').where('order_id', '=', o.id).where('event', '=', 'overdue').where('dedupe_key', 'like', `overdue:${o.id}:${dedupe}:%`).limit(1).executeTakeFirst();
+    if (!sent) await notifyOrder(db, o.id, 'overdue', { overdue: days, dedupe });
+  }
+}
+
+/** 货齐了发票还没传齐：每周一上午提醒提交人一次（B11） */
+export async function enqueueInvoiceReminders(db: Conn, now = new Date()): Promise<void> {
+  const today = todayCN(now);
+  if (new Date(today + 'T00:00:00Z').getUTCDay() !== 1 || hourCN(now) < 9) return;
+  const rows = await db
+    .selectFrom('purchase_orders as o')
+    .select('o.id')
+    .where('o.status', '=', 'to_invoice')
+    .where(sql<boolean>`not exists (select 1 from notify_messages n where n.order_id = o.id and n.event = 'invoice' and n.created_at >= ${new Date(Date.parse(today + 'T00:00:00Z') - 8 * 3600_000)})`)
+    .orderBy('o.id')
+    .limit(200)
+    .execute();
+  for (const o of rows) await notifyOrder(db, o.id, 'invoice', { dedupe: today });
 }
 
 export async function enqueueTest(db: Conn, user: { id: number; name: string }, by: number): Promise<number> {

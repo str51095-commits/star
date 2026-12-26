@@ -1,4 +1,4 @@
-// 检查腾讯云 COS 设置是否正确：能不能写进存储桶、存储桶是不是私有的。
+// 检查腾讯云 COS 设置是否正确：能不能写进、读出存储桶，存储桶是不是私有的。
 //   bash deploy/config-cos.sh 最后会自动运行；也可以单独运行：
 //   docker compose run --rm --no-deps worker node dist/cli/check-cos.js
 import COS from 'cos-nodejs-sdk-v5';
@@ -38,6 +38,13 @@ async function checkBucket(client: COS, label: string, bucket: string): Promise<
     console.log(`✓ ${label}（${bucket}）：可以写入`);
   } catch (err) {
     console.log(`✗ ${label}（${bucket}）：写入失败。${explain(err)}`);
+    return false;
+  }
+  try {
+    await client.getObject({ Bucket: bucket, Region: cfg.region, Key: key });
+    console.log(`✓ ${label}：可以读取`);
+  } catch (err) {
+    console.log(`✗ ${label}：读取失败，传上去的文件会打不开。${explain(err)}`);
     return false;
   }
   // 不带密钥直接访问，应该被拒绝（说明存储桶是私有的）

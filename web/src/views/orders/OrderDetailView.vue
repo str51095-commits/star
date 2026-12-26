@@ -5,6 +5,7 @@ import { showConfirmDialog, showToast } from 'vant';
 import PageHeader from '../../components/PageHeader.vue';
 import CompareLine from '../../components/CompareLine.vue';
 import OrderFiles from '../../components/OrderFiles.vue';
+import OrderReceiving from '../../components/OrderReceiving.vue';
 import PriceHistory from '../../components/PriceHistory.vue';
 import ReasonDialog from '../../components/ReasonDialog.vue';
 import { api, errorMessage } from '../../api';
@@ -137,6 +138,14 @@ const FIELD: Record<string, string> = { expected_on: '预计到货日', delivery
 const show = (v: unknown) => (v === 'warehouse' ? '仓库' : v === 'site' ? '项目现场' : v || '空');
 function logDetail(l: OrderDetail['logs'][number]): string {
   const x = l.detail ?? {};
+  const names = (x.items as string[] | undefined)?.join('、') ?? '';
+  if (l.action === 'receive') return `第 ${String(x.batchNo)} 批：${(x.items as Array<Record<string, string>>).map((i) => `${i.name} 实收 ${i.received} ${i.unit}，合格 ${i.accepted}`).join('；')}`;
+  if (l.action === 'void_delivery') return `第 ${String(x.batchNo)} 批\n原因：${String(x.reason)}`;
+  if (l.action === 'shortage') return [names, x.method ? `处理方式：${String(x.method)}` : '还没定怎么处理', x.note].filter(Boolean).join('\n');
+  if (l.action === 'exception_method') return `${names}：${x.from ? `${String(x.from)} → ` : ''}${String(x.method)}`;
+  if (l.action === 'refund') return `${comma(String(x.amount))} 元，${String(x.refundedOn)} 到账${x.expected !== x.amount ? `（按单价算 ${comma(String(x.expected))} 元）` : ''}\n${names}`;
+  if (l.action === 'void_refund') return `${comma(String(x.amount))} 元\n原因：${String(x.reason)}`;
+  if (l.action === 'rate') return `${String(x.stars)} 星`;
   if (typeof x.reason === 'string') return `原因：${x.reason}`;
   if (l.action === 'pay') {
     const w = (x.warnings as string[] | undefined) ?? [];
@@ -164,6 +173,9 @@ const ensureId = async () => o.value.id;
         <div class="money">{{ comma(o.total) }} <small>元</small></div>
         <div class="muted">含运费 {{ comma(o.freight) }}<template v-if="Number(o.discount)">，已减优惠 {{ comma(o.discount) }}</template></div>
         <div v-if="o.urgent" class="note bad"><b>加急</b>：{{ o.urgentReason }}</div>
+        <div v-if="d.receiving?.overdueDays" class="note bad"><b>到货超期</b>：过了预计到货日 {{ d.receiving.overdueDays }} 天</div>
+        <div v-if="d.receiving?.exceptions.some((x) => !x.closed)" class="note bad"><b>有异常</b>：有缺货或不合格的还没处理完</div>
+        <div v-if="o.status === 'to_invoice'" class="note">货已经处理完了，<b>发票传齐</b>就完成</div>
         <div v-if="o.rejectReason" class="note bad"><b>驳回原因</b>：{{ o.rejectReason }}</div>
         <div v-if="o.voidReason" class="note"><b>作废原因</b>：{{ o.voidReason }}<br /><span class="muted">{{ o.voidedBy }} · {{ fmtTime(o.voidedAt) }}</span></div>
         <dl>
@@ -228,7 +240,9 @@ const ensureId = async () => o.value.id;
         <OrderFiles v-if="d.payment.receipts" title="付款回单" path="payment/files" :files="d.payment.receipts" :enabled="d.filesEnabled" :can-edit="d.can.receipts" :ensure-id="ensureId" @change="load" />
       </template>
 
-      <div class="section-title">收货</div>
+      <OrderReceiving v-if="d.receiving" :d="d" @change="load" />
+
+      <div class="section-title">收货信息</div>
       <van-cell-group inset>
         <van-cell title="预计到货日" :value="o.expectedOn ?? '没填'" />
         <van-cell title="收货地点" :value="o.deliveryType === 'site' ? `项目现场：${o.address ?? '没填'}` : ['仓库', o.address].filter(Boolean).join('：')" />
@@ -253,6 +267,9 @@ const ensureId = async () => o.value.id;
       </div>
       <div v-else-if="d.can.pay" class="bottom-bar">
         <van-button round type="primary" :to="`/orders/${o.id}/pay`">登记付款</van-button>
+      </div>
+      <div v-else-if="d.can.receive" class="bottom-bar">
+        <van-button round type="primary" :to="`/orders/${o.id}/receive`">货到了，验收</van-button>
       </div>
       <div v-else-if="d.can.edit" class="bottom-bar">
         <van-button round type="primary" :to="`/orders/${o.id}/edit`">{{ o.status === 'to_fill' ? '补充供应商和价格' : '修改后重新提交' }}</van-button>

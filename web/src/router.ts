@@ -56,11 +56,12 @@ const router = createRouter({
     { path: '/orders/:id(\\d+)/edit', component: () => import('./views/orders/OrderEditView.vue'), meta: { title: '填写采购单' } },
     // 微信推送里的链接用这个，只带单号
     { path: '/orders/:id(\\d+)/pay', component: () => import('./views/orders/PayView.vue'), meta: { title: '登记付款', roles: ['finance'] } },
+    { path: '/receive', component: () => import('./views/orders/ReceivingView.vue'), meta: { title: '到货验收' } },
+    { path: '/orders/:id(\\d+)/receive', component: () => import('./views/orders/ReceiveView.vue'), meta: { title: '验收' } },
     { path: '/unreceived', component: () => import('./views/orders/UnreceivedView.vue'), meta: { title: '已付款未到货', roles: ['gm', 'buyer', 'finance'] } },
     { path: '/o/:no', component: () => import('./views/orders/OrderDetailView.vue'), meta: { title: '采购单' } },
     { path: '/approvals', component: () => import('./views/orders/ApprovalsView.vue'), meta: { title: '待审批', roles: ['gm'] } },
     { path: '/projects', component: () => import('./views/ProjectsView.vue'), meta: { title: '项目管理', roles: ['gm', 'buyer', 'admin'] } },
-    { path: '/soon/:name', component: () => import('./views/SoonView.vue'), meta: { title: '即将上线' } },
     {
       path: '/admin/users',
       component: () => import('./views/admin/UsersView.vue'),

@@ -6,6 +6,7 @@ import { todayCN } from '../lib/dates.js';
 import { getSetting, setSetting } from '../lib/settings.js';
 import { randomToken } from '../lib/tokens.js';
 import type { Conn } from '../materials/service.js';
+import { UNRECEIVED } from '../orders/service.js';
 import type { PushChannel } from './channel.js';
 import { BASE } from './messages.js';
 
@@ -36,20 +37,20 @@ export async function quota(db: Conn, now = new Date()) {
   return { used: Number(r.n), limit, pausedUntil: paused > now ? paused : null };
 }
 
-const ROLE_OF: Partial<Record<Message['event'], Role>> = { pending: 'gm', remind: 'gm', to_fill: 'buyer', to_pay: 'finance' };
+const ROLES_OF: Partial<Record<Message['event'], Role[]>> = { pending: ['gm'], remind: ['gm'], to_fill: ['buyer'], to_pay: ['finance'], overdue: ['buyer', 'gm'] };
 
 /** 发之前再看一眼还用不用发：排队（比如夜里）的时候单据可能已经处理了，人可能已经换岗了 */
-async function target(db: Conn, m: Message): Promise<{ to: string | null } | { skip: string }> {
+async function target(db: Conn, m: Message, now: Date): Promise<{ to: string | null } | { skip: string }> {
   const u = await db.selectFrom('users').select(['status', 'push_mode', 'pushplus_to_token']).where('id', '=', m.user_id).executeTakeFirstOrThrow();
   if (u.status !== 'active') return { skip: '员工账号不是正常状态' };
   if (u.push_mode === 'none' || (u.push_mode === 'friend' && !u.pushplus_to_token)) return { skip: '这位员工没有设置微信推送' };
-  const role = ROLE_OF[m.event];
-  if (role) {
-    const has = await db.selectFrom('user_roles').select('id').where('user_id', '=', m.user_id).where('role', '=', role).where('revoked_at', 'is', null).executeTakeFirst();
+  const roles = ROLES_OF[m.event];
+  if (roles) {
+    const has = await db.selectFrom('user_roles').select('id').where('user_id', '=', m.user_id).where('role', 'in', roles).where('revoked_at', 'is', null).executeTakeFirst();
     if (!has) return { skip: '这位员工已经不是这个角色了' };
   }
   if (m.order_id !== null) {
-    const o = await db.selectFrom('purchase_orders').select(['status', 'version']).where('id', '=', m.order_id).executeTakeFirstOrThrow();
+    const o = await db.selectFrom('purchase_orders').select(['status', 'version', 'expected_on']).where('id', '=', m.order_id).executeTakeFirstOrThrow();
     const live =
       o.version === m.order_version &&
       {
@@ -59,6 +60,8 @@ async function target(db: Conn, m: Message): Promise<{ to: string | null } | { s
         to_pay: o.status === 'to_pay',
         approved: !['revising', 'voided'].includes(o.status),
         rejected: o.status === 'rejected',
+        overdue: UNRECEIVED.includes(o.status) && !!o.expected_on && o.expected_on < todayCN(now),
+        invoice: o.status === 'to_invoice',
         test: true,
       }[m.event];
     if (!live) return { skip: '单据已经处理过了，不用再发' };
@@ -156,7 +159,7 @@ export async function dispatchOne(db: DB, opts: { channel: PushChannel | null; p
   if (Number(minute.n) >= PER_MINUTE) return false;
 
   for (const m of list) {
-    const t = await target(db, m);
+    const t = await target(db, m, now);
     if ('skip' in t) {
       await db.updateTable('notify_messages').set({ status: 'skipped', finished_at: now, error: t.skip }).where('id', '=', m.id).where('status', '=', 'queued').execute();
       continue;

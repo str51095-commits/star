@@ -273,6 +273,8 @@ export interface OrderRow {
   total: string;
   urgent: boolean;
   time: string;
+  overdueDays: number;
+  exception: boolean;
   canEdit: boolean;
 }
 
@@ -338,6 +340,7 @@ export interface UnreceivedRow {
   supplier: string | null;
   creator: string;
   amount: string;
+  partial: boolean;
   paidOn: string;
   expectedOn: string | null;
   overdueDays: number;
@@ -347,6 +350,73 @@ export interface Unreceived {
   amount: string;
   overdue: number;
   items: UnreceivedRow[];
+}
+export interface ReceivingRow {
+  id: number;
+  orderNo: string;
+  statusLabel: string;
+  partial: boolean;
+  summary: string;
+  project: string | null;
+  supplier: string;
+  creator: string;
+  mine: boolean;
+  expectedOn: string | null;
+  overdueDays: number;
+  deliveryType: DeliveryType;
+  address: string | null;
+}
+export type ExceptionMethod = 'resend' | 'exchange' | 'refund';
+interface Voided {
+  by: string | null;
+  at: string;
+  reason: string | null;
+}
+export interface OrderException {
+  id: number;
+  itemId: number;
+  type: 'rejected' | 'short';
+  typeLabel: string;
+  name: string;
+  unit: string;
+  quantity: string;
+  note: string | null;
+  method: ExceptionMethod | null;
+  methodLabel: string | null;
+  closed: boolean;
+  /** 补货、换货的还差多少 */
+  left: string;
+  /** 赠送的，不用退钱 */
+  free: boolean;
+  refundId: number | null;
+  canChange: boolean;
+  refundDue: boolean;
+  /** 数量 × 单价 */
+  amount: string;
+}
+export interface Receiving {
+  overdueDays: number;
+  items: Array<{ id: number; name: string; spec: string; unit: string; quantity: string; accepted: string; awaiting: string; canShort: string }>;
+  deliveries: Array<{
+    id: number;
+    batchNo: number;
+    on: string;
+    type: DeliveryType;
+    remark: string | null;
+    by: string;
+    at: string;
+    voided: Voided | null;
+    items: Array<{ name: string; unit: string; received: string; accepted: string; reason: string | null }>;
+    photos: OrderFile[];
+    docs: Array<{ no: string; type: string }>;
+  }>;
+  exceptions: OrderException[];
+  refunds: Array<{ id: number; amount: string; on: string; by: string; at: string; voided: Voided | null; fileCount: number; files: OrderFile[] | null }>;
+  invoices: OrderFile[] | null;
+  invoiceCount: number;
+  invoiceDone: { by: string; at: string } | null;
+  doneAt: string | null;
+  rating: { stars: number; comment: string | null; at: string } | null;
 }
 export interface OrderDetail {
   order: {
@@ -392,8 +462,9 @@ export interface OrderDetail {
     receiptCount: number;
     receipts: OrderFile[] | null;
   };
+  receiving: Receiving | null;
   logs: Array<{ id: number; action: string; label: string; by: string | null; at: string; detail: Record<string, unknown> | null }>;
-  can: Record<'edit' | 'handoff' | 'remove' | 'approve' | 'revise' | 'void' | 'delivery' | 'files' | 'copy' | 'pay' | 'voidPayment' | 'receipts', boolean>;
+  can: Record<'edit' | 'handoff' | 'remove' | 'approve' | 'revise' | 'void' | 'delivery' | 'files' | 'copy' | 'pay' | 'voidPayment' | 'receipts' | 'receive' | 'voidDelivery' | 'exceptions' | 'refund' | 'invoices' | 'rate', boolean>;
 }
 
 export interface OrderForm {

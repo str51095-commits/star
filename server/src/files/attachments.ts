@@ -8,6 +8,7 @@ import { idParam } from '../lib/params.js';
 import { cleanText, errMessage } from '../lib/text.js';
 import { canView } from '../orders/service.js';
 import { canSeeAccount, RECEIPT_FILE } from '../payments/service.js';
+import { canSeeInvoice, INVOICE_FILE, PHOTO_FILE, REFUND_FILE } from '../receiving/service.js';
 import type { FileStorage } from './storage.js';
 
 export const MAX_FILE = 20 * 1024 * 1024;
@@ -32,13 +33,14 @@ export async function saveAttachment(
   db: DB,
   storage: FileStorage | null,
   req: FastifyRequest,
-  owner: { type: string; id: number; userId: number },
+  owner: { type: string; id: number; userId: number; photoOnly?: boolean },
 ): Promise<number> {
   const store = storageOrFail(storage);
   const body = req.body;
   if (!Buffer.isBuffer(body) || !body.length) throw badRequest('没有收到文件，请重新选择');
   const type = sniff(body);
   if (!type) throw badRequest('只能上传图片（JPG、PNG、WebP）或 PDF 文件');
+  if (owner.photoOnly && !type.mime.startsWith('image/')) throw badRequest('这里要传照片，不能传 PDF');
   const rawName = cleanText(String((req.query as { name?: string }).name ?? '')).replace(/[\\/\u0000-\u001f"]/g, '_');
   const fileName = (rawName || `附件.${type.ext}`).slice(-200);
   const key = `${owner.type}/${owner.id}/${Date.now()}-${randomBytes(8).toString('hex')}.${type.ext}`;
@@ -72,17 +74,19 @@ export async function attachmentRoutes(app: FastifyInstance, opts: { db: DB; sto
 
   async function viewable(auth: AuthInfo, a: { owner_type: string; owner_id: number }): Promise<boolean> {
     if (VIEWABLE_BY_ALL.has(a.owner_type)) return true;
-    // 回单上有完整账号
-    if (a.owner_type === RECEIPT_FILE) return canSeeAccount(auth);
-    // 合同、报价单：能看这张单的人才能看
-    if (a.owner_type !== 'order_contract') return false;
+    // 付款回单、退款凭证上有完整账号
+    if (a.owner_type === RECEIPT_FILE || a.owner_type === REFUND_FILE) return canSeeAccount(auth);
+    let orderId = a.owner_id;
+    if (a.owner_type === PHOTO_FILE) orderId = (await db.selectFrom('deliveries').select('order_id').where('id', '=', a.owner_id).executeTakeFirstOrThrow()).order_id;
+    else if (a.owner_type !== 'order_contract' && a.owner_type !== INVOICE_FILE) return false;
+    // 合同、到货照片：能看这张单的人就能看；发票上有供应商账号，仓管不能看
     const o = await db
       .selectFrom('purchase_orders')
       .select(['status', 'created_by', 'submitted_by'])
-      .where('id', '=', a.owner_id)
+      .where('id', '=', orderId)
       .where('deleted_at', 'is', null)
       .executeTakeFirst();
-    return !!o && canView(auth, o);
+    return !!o && canView(auth, o) && (a.owner_type !== INVOICE_FILE || canSeeInvoice(auth, o));
   }
 
   /** 看附件：先核对登录和权限，再由服务器从 COS 取出来，不给外部链接（D16） */

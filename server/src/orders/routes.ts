@@ -19,6 +19,8 @@ import { APPROVED_STATUSES } from '../materials/prices.js';
 import type { Conn } from '../materials/service.js';
 import { notifyOrder } from '../notify/messages.js';
 import { paymentOf } from '../payments/service.js';
+import { EXCEPTION_LABELS, hasOpenException, isAwaiting, overdueDays, receivingOf } from '../receiving/service.js';
+import { qtyText, qty } from '../stock/service.js';
 import { SUPPLIER_STATUS_LABELS } from '../suppliers/service.js';
 import {
   assertSupplierUsable,
@@ -34,11 +36,14 @@ import {
   fullName,
   headerOf,
   isEditing,
-  nextOrderNo,
+  lockOrder,
+  nextDocNo,
   ORDER_STATUS_LABELS,
   permissions,
   resolveContent,
+  stale,
   unitKeyOf,
+  UNRECEIVED,
   WAREHOUSE_STATUSES,
   yuan,
   type Compare,
@@ -64,6 +69,18 @@ const ACTION_LABELS: Record<string, string> = {
   void_payment: '作废付款登记',
   add_receipt: '上传回单',
   void_receipt: '作废回单',
+  receive: '到货验收',
+  void_delivery: '作废验收',
+  shortage: '登记数量不足',
+  exception_method: '选择处理方式',
+  refund: '登记退款到账',
+  void_refund: '作废退款登记',
+  add_invoice: '上传发票',
+  void_invoice: '作废发票',
+  invoices_done: '确认发票已全部上传',
+  invoices_undone: '取消"发票已全部上传"',
+  done: '单据完成',
+  rate: '给供应商评分',
 };
 
 const reasonSchema = (label: string) =>
@@ -112,12 +129,6 @@ function flagsOf(o: { urgent: number }, supplierStatus: string | undefined, line
 export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage: FileStorage | null; box: SecretBox }) {
   const { db, storage, box } = opts;
 
-  async function lockOrder(trx: Trx, id: number, auth: AuthInfo): Promise<Order> {
-    const o = await trx.selectFrom('purchase_orders').selectAll().where('id', '=', id).where('deleted_at', 'is', null).forUpdate().executeTakeFirst();
-    if (!o || !canView(auth, o)) throw notFound('找不到这张单');
-    return o;
-  }
-  const stale = (o: Order) => conflict(`这张单已经变成"${ORDER_STATUS_LABELS[o.status]}"了，请刷新后再看`, { status: o.status, orderNo: o.order_no });
   const update = (trx: Trx, o: Order, set: Updateable<PurchaseOrdersTable>) =>
     trx
       .updateTable('purchase_orders')
@@ -274,7 +285,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
       if (!permissions(auth, o).handoff) throw badRequest('只有草稿能交给采购员补充');
       const r = await resolveContent(trx, b.content);
       checkHandoff(r, b.content);
-      const orderNo = o.order_no ?? (await nextOrderNo(trx));
+      const orderNo = o.order_no ?? (await nextDocNo(trx, 'CG'));
       await update(trx, o, { status: 'to_fill', order_no: orderNo, draft: JSON.stringify(r.content), ...headerOf(r) });
       await rememberPrefs(trx, auth.userId, r.content);
       await log(trx, req, o, 'handoff', 'to_fill');
@@ -343,7 +354,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
           }),
         )
         .execute();
-      const orderNo = o.order_no ?? (await nextOrderNo(trx));
+      const orderNo = o.order_no ?? (await nextDocNo(trx, 'CG'));
       await update(trx, o, {
         ...headerOf(r),
         freight: Number(freight),
@@ -696,7 +707,8 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
       );
     const total = await base.select(sql<number>`count(*)`.as('n')).executeTakeFirstOrThrow();
     const rows = await base
-      .select(['o.id', 'o.order_no', 'o.status', 'o.summary', 'o.total', 'o.urgent', 'o.submitted_at', 'o.updated_at', 'o.created_by', 'o.submitted_by'])
+      .select(['o.id', 'o.order_no', 'o.status', 'o.summary', 'o.total', 'o.urgent', 'o.submitted_at', 'o.updated_at', 'o.created_by', 'o.submitted_by', 'o.expected_on'])
+      .select([isAwaiting.as('awaiting'), hasOpenException.as('exception')])
       .select(['p.name as project', 's.name as supplier', 'u.name as creator'])
       .orderBy(sql`coalesce(o.submitted_at, o.created_at)`, 'desc')
       .orderBy('o.id', 'desc')
@@ -718,6 +730,8 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
         total: yuan(o.total),
         urgent: !!o.urgent,
         time: o.submitted_at ?? o.updated_at,
+        overdueDays: overdueDays(o, !!o.awaiting),
+        exception: !!o.exception,
         canEdit: permissions(auth, o).edit,
       })),
     };
@@ -784,8 +798,9 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
           .execute()
       ).map((u) => [u.id, u.name]),
     );
-    const [payment, files, logs] = await Promise.all([
+    const [payment, receiving, files, logs] = await Promise.all([
       paymentOf(db, auth, box, o),
+      receivingOf(db, auth, o),
       db
         .selectFrom('attachments')
         .select(['id', 'file_name', 'mime', 'size'])
@@ -844,8 +859,16 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
       files: files.map((f) => ({ id: f.id, name: f.file_name, mime: f.mime, size: f.size })),
       filesEnabled: storage !== null,
       payment,
+      receiving,
       logs: logs.map((l) => ({ id: l.id, action: l.action, label: ACTION_LABELS[l.action] ?? l.action, by: l.name, at: l.created_at, detail: l.detail })),
-      can,
+      can: receiving
+        ? {
+            ...can,
+            voidPayment: can.voidPayment && !receiving.exceptions.length,
+            receive: can.receive && receiving.items.some((i) => i.awaiting !== '0'),
+            rate: can.rate && !receiving.rating,
+          }
+        : can,
     };
   });
 
@@ -935,6 +958,72 @@ export async function orderTodos(db: DB, auth: AuthInfo) {
         level: o.urgent ? 'warn' : 'normal',
       });
     }
+  }
+  const today = todayCN();
+  // 到货超期推给采购员和总经理（B10），同样的事也在待办里
+  if (hasRole(auth, 'buyer', 'gm')) {
+    const late = await db
+      .selectFrom('purchase_orders as o')
+      .select(sql<number>`count(*)`.as('n'))
+      .where('o.status', 'in', UNRECEIVED)
+      .where('o.expected_on', '<', today)
+      .where(isAwaiting)
+      .executeTakeFirstOrThrow();
+    if (Number(late.n)) items.push({ key: 'overdue_orders', title: `${late.n} 张单到货超期`, detail: '过了预计到货日还没到齐，请催供应商', link: '/unreceived', level: 'warn' });
+  }
+  const receive = await db
+    .selectFrom('purchase_orders as o')
+    .select([sql<number>`count(*)`.as('n'), sql<number>`coalesce(sum(o.expected_on <= ${today}), 0)`.as('due')])
+    .where('o.status', 'in', UNRECEIVED)
+    .where(isAwaiting)
+    .$if(!hasRole(auth, 'warehouse'), (q) => q.where('o.created_by', '=', auth.userId))
+    .executeTakeFirstOrThrow();
+  if (Number(receive.n)) {
+    const due = Number(receive.due);
+    items.push({ key: 'receive_orders', title: `${receive.n} 张单等到货验收`, detail: due ? `其中 ${due} 张今天该到或已经超期` : '货到了点进去验收', link: '/receive', level: due ? 'warn' : 'normal' });
+  }
+  const exceptions = db
+    .selectFrom('order_exceptions as x')
+    .innerJoin('purchase_orders as o', 'o.id', 'x.order_id')
+    .innerJoin('purchase_order_items as i', 'i.id', 'x.order_item_id')
+    .select(['x.id', 'x.type', 'x.quantity', 'o.order_no', 'i.name', 'i.stock_unit'])
+    .where('x.closed_at', 'is', null)
+    .where('x.voided_at', 'is', null)
+    .orderBy('x.id')
+    .limit(20);
+  const undecided = await exceptions
+    .where('x.method', 'is', null)
+    .$if(!hasRole(auth, 'buyer'), (q) => q.where('o.created_by', '=', auth.userId))
+    .execute();
+  for (const x of undecided) {
+    items.push({ key: `exception_${x.id}`, title: `${EXCEPTION_LABELS[x.type]}：${x.name} ${qtyText(qty(x.quantity))} ${x.stock_unit}`, detail: `要选补货、换货或退款 · ${x.order_no}`, link: `/o/${x.order_no}`, level: 'warn' });
+  }
+  if (hasRole(auth, 'finance')) {
+    const due = await db
+      .selectFrom('order_exceptions as x')
+      .innerJoin('purchase_orders as o', 'o.id', 'x.order_id')
+      .select(['o.order_no', 'o.summary'])
+      .where('x.method', '=', 'refund')
+      .where('x.closed_at', 'is', null)
+      .where('x.voided_at', 'is', null)
+      .groupBy(['o.id', 'o.order_no', 'o.summary'])
+      .orderBy('o.id')
+      .limit(20)
+      .execute();
+    for (const o of due) items.push({ key: `refund_${o.order_no}`, title: `等退款到账：${o.summary}`, detail: `到账后登记金额、日期和凭证 · ${o.order_no}`, link: `/o/${o.order_no}`, level: 'normal' });
+  }
+  const finishing = await pick()
+    .where('o.created_by', '=', auth.userId)
+    .where((eb: ExpressionBuilder<any, any>) =>
+      eb.or([eb('o.status', '=', 'to_invoice'), eb.and([eb('o.status', '=', 'done'), sql<boolean>`not exists (select 1 from supplier_ratings r where r.order_id = o.id)`])]),
+    )
+    .orderBy('o.status')
+    .orderBy('o.id')
+    .limit(20)
+    .execute();
+  for (const o of finishing) {
+    const invoice = o.status === 'to_invoice';
+    items.push({ key: `${invoice ? 'invoice' : 'rate'}_${o.id}`, title: `${invoice ? '待传发票' : '给供应商评分'}：${o.summary}`, detail: `${o.project ?? ''} · ${o.order_no}`, link: `/o/${o.order_no}`, level: 'normal' });
   }
   const mine = await pick()
     .where('o.status', 'in', ['rejected', 'revising'])

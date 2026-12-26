@@ -22,6 +22,7 @@ import { orderRoutes } from './orders/routes.js';
 import { notifyCallbackRoutes, pushAdminRoutes } from './notify/routes.js';
 import { SecretBox } from './lib/secretbox.js';
 import { paymentRoutes } from './payments/routes.js';
+import { receivingRoutes } from './receiving/routes.js';
 import { projectRoutes } from './projects/routes.js';
 import { supplierRoutes } from './suppliers/routes.js';
 import { systemRoutes } from './system/routes.js';
@@ -113,6 +114,7 @@ export async function buildApp({ config, db, logger = false, storage = cosStorag
   await app.register(projectRoutes, { prefix: '/api/projects', db });
   await app.register(orderRoutes, { prefix: '/api/orders', db, storage, box });
   await app.register(paymentRoutes, { prefix: '/api/orders', db, storage, box });
+  await app.register(receivingRoutes, { prefix: '/api/orders', db, storage });
   await app.register(attachmentRoutes, { prefix: '/api/attachments', db, storage });
   await app.register(contractRoutes, { prefix: '/api/contracts', db, read: readContract });
   await app.register(importRoutes, { prefix: '/api/imports', db });

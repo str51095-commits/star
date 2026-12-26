@@ -1,11 +1,11 @@
-import { sql, type Transaction } from 'kysely';
+import { sql, type Selectable, type Transaction } from 'kysely';
 import { z } from 'zod';
 import { hasRole } from '../auth/guards.js';
 import type { AuthInfo } from '../auth/session.js';
-import type { Database, OrderContent, OrderStatus, SupplierStatus } from '../db/schema.js';
+import type { Database, OrderContent, OrderStatus, PurchaseOrdersTable, SupplierStatus } from '../db/schema.js';
 import { todayCN } from '../lib/dates.js';
 import { divRound, fromScaled, toScaled, trimDecimal } from '../lib/decimal.js';
-import { badRequest } from '../lib/errors.js';
+import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { cleanText } from '../lib/text.js';
 import { pricePoints, type PricePoint } from '../materials/prices.js';
 import { priceStats, type Conn } from '../materials/service.js';
@@ -26,7 +26,9 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
 /** 正在填写、内容放在 draft 里的状态 */
 const EDITING: OrderStatus[] = ['draft', 'to_fill', 'rejected', 'revising'];
 /** 已付款以后的状态 */
-const PAID: OrderStatus[] = ['to_receive', 'partial', 'to_invoice', 'done'];
+export const PAID: OrderStatus[] = ['to_receive', 'partial', 'to_invoice', 'done'];
+/** 付过款、货还没到齐（或者异常还没处理完）的 */
+export const UNRECEIVED: OrderStatus[] = ['to_receive', 'partial'];
 /** 还能作废的状态（付款前） */
 const VOIDABLE: OrderStatus[] = ['to_fill', 'pending', 'rejected', 'to_pay', 'revising'];
 /** 仓管能看到的：已付款、等待到货以及之后的（B2） */
@@ -79,6 +81,13 @@ export function permissions(auth: AuthInfo, o: OrderHead) {
     /** 登记错了可以作废重来；开始验收以后不行 */
     voidPayment: o.status === 'to_receive' && hasRole(auth, 'finance'),
     receipts: PAID.includes(o.status) && hasRole(auth, 'finance'),
+    /** 谁买的谁验收，仓管可以代为验收（B1） */
+    receive: UNRECEIVED.includes(o.status) && (mine || hasRole(auth, 'warehouse')),
+    voidDelivery: PAID.includes(o.status) && (mine || hasRole(auth, 'warehouse')),
+    exceptions: PAID.includes(o.status) && (mine || buyer),
+    refund: PAID.includes(o.status) && hasRole(auth, 'finance'),
+    invoices: PAID.includes(o.status) && (mine || buyer || hasRole(auth, 'finance')),
+    rate: o.status === 'done' && mine,
   };
 }
 
@@ -360,10 +369,20 @@ export function change(price: string, last: string): { diff: string; pct: string
   return { diff: sign + fromScaled(abs, 6, 2), pct: sign + fromScaled(pct, 1, 1), over: p * 10n > l * 11n };
 }
 
-/** 生成单号：CG + 日期 + 当天序号（D4） */
-export async function nextOrderNo(trx: Transaction<Database>): Promise<string> {
+/** 生成单号：字母 + 日期 + 当天序号（D4）。采购单 CG，入库单 RK，出库单 CK，物资合并 HB */
+export async function nextDocNo(trx: Transaction<Database>, prefix: 'CG' | 'RK' | 'CK' | 'HB'): Promise<string> {
   const day = todayCN().replaceAll('-', '');
-  await sql`insert into doc_sequences (prefix, day, last_no) values ('CG', ${day}, 1) on duplicate key update last_no = last_no + 1`.execute(trx);
-  const r = await trx.selectFrom('doc_sequences').select('last_no').where('prefix', '=', 'CG').where('day', '=', day).executeTakeFirstOrThrow();
-  return `CG${day}-${String(r.last_no).padStart(2, '0')}`;
+  await sql`insert into doc_sequences (prefix, day, last_no) values (${prefix}, ${day}, 1) on duplicate key update last_no = last_no + 1`.execute(trx);
+  // 要读最新的：同一个事务里前面读过别的表，普通的读可能看不到别人刚用掉的号
+  const r = await trx.selectFrom('doc_sequences').select('last_no').where('prefix', '=', prefix).where('day', '=', day).forUpdate().executeTakeFirstOrThrow();
+  return `${prefix}${day}-${String(r.last_no).padStart(2, '0')}`;
 }
+
+/** 锁住一张单再改它；看不到的单一律说找不到 */
+export async function lockOrder(trx: Transaction<Database>, id: number, auth: AuthInfo): Promise<Selectable<PurchaseOrdersTable>> {
+  const o = await trx.selectFrom('purchase_orders').selectAll().where('id', '=', id).where('deleted_at', 'is', null).forUpdate().executeTakeFirst();
+  if (!o || !canView(auth, o)) throw notFound('找不到这张单');
+  return o;
+}
+export const stale = (o: { status: OrderStatus; order_no: string | null }) =>
+  conflict(`这张单已经变成"${ORDER_STATUS_LABELS[o.status]}"了，请刷新后再看`, { status: o.status, orderNo: o.order_no });

@@ -1,11 +1,11 @@
-// 后台任务进程：发微信推送、催办、上传备份、检查 HTTPS 证书。以后的到货超期提醒也放在这里。
+// 后台任务进程：发微信推送、催办、到货超期和发票提醒、上传备份、检查 HTTPS 证书。
 import { loadConfig } from './config.js';
 import { createDb } from './db/index.js';
 import { raiseAlert, resolveAlert } from './lib/alerts.js';
 import { setSetting } from './lib/settings.js';
 import { pushplusChannel } from './notify/channel.js';
 import { dispatchOne, WORKER_KEY } from './notify/dispatcher.js';
-import { enqueueReminders } from './notify/messages.js';
+import { enqueueInvoiceReminders, enqueueOverdue, enqueueReminders } from './notify/messages.js';
 import { cosUploader, syncBackups } from './system/backup.js';
 import { readCertInfo } from './system/cert.js';
 
@@ -73,7 +73,10 @@ async function pushLoop() {
 async function pushMinuteTask() {
   // 告诉接口进程：后台任务还在，推送设置好了没有（令牌本身不写进数据库）
   await setSetting(db, WORKER_KEY, JSON.stringify({ configured: channel !== null, at: new Date().toISOString() }));
-  if (channel) await enqueueReminders(db);
+  if (!channel) return;
+  await enqueueReminders(db);
+  await enqueueOverdue(db);
+  await enqueueInvoiceReminders(db);
 }
 
 void pushLoop();

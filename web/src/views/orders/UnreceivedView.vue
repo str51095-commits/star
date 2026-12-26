@@ -32,7 +32,7 @@ onMounted(load);
             <b>{{ o.summary }}</b>
             <b class="amt">{{ comma(o.amount) }}</b>
           </div>
-          <div class="muted">{{ o.supplier }}</div>
+          <div class="muted">{{ o.supplier }}<template v-if="o.partial"> · 已到一部分，剩下的</template></div>
           <div class="muted">{{ o.project }} · {{ o.creator }} · {{ o.orderNo }}</div>
           <div class="line dates">
             <span>{{ o.paidOn }} 付款</span>

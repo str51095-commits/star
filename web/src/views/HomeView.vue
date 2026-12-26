@@ -38,7 +38,7 @@ onMounted(load);
 const bigButtons = [
   { to: '/order/new', label: '我要采购', icon: 'add-o', color: '#1677ff' },
   { to: '/orders', label: '我的单据', icon: 'orders-o', color: '#16a34a' },
-  { to: '/soon/receive', label: '到货验收', icon: 'logistics', color: '#ea580c' },
+  { to: '/receive', label: '到货验收', icon: 'logistics', color: '#ea580c' },
 ];
 </script>
 

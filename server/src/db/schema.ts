@@ -333,6 +333,9 @@ export interface PurchaseOrdersTable {
   void_reason: string | null;
   deleted_at: Date | null;
   source: ColumnType<string, string | undefined, string>;
+  invoice_done_by: number | null;
+  invoice_done_at: Date | null;
+  done_at: Date | null;
   created_at: CreatedAt;
   updated_at: UpdatedAt;
 }
@@ -356,6 +359,9 @@ export interface PurchaseOrderItemsTable {
   last_price: Decimal | null;
   last_date: string | null;
   last_supplier: string | null;
+  received: ColumnType<Decimal, Decimal | undefined, Decimal>;
+  accepted: ColumnType<Decimal, Decimal | undefined, Decimal>;
+  settled: ColumnType<Decimal, Decimal | undefined, Decimal>;
   created_at: CreatedAt;
 }
 
@@ -381,7 +387,7 @@ export interface UserPrefsTable {
   updated_at: UpdatedAt;
 }
 
-export type NotifyEvent = 'pending' | 'remind' | 'to_fill' | 'to_pay' | 'approved' | 'rejected' | 'test';
+export type NotifyEvent = 'pending' | 'remind' | 'to_fill' | 'to_pay' | 'approved' | 'rejected' | 'overdue' | 'invoice' | 'test';
 export type NotifyStatus = 'queued' | 'sending' | 'sent' | 'delivered' | 'unconfirmed' | 'failed' | 'skipped';
 
 export interface NotifyMessagesTable {
@@ -448,7 +454,129 @@ export interface PaymentsTable {
   active_order_id: ColumnType<number | null, never, never>;
 }
 
+export interface DeliveriesTable {
+  id: Generated<number>;
+  order_id: number;
+  batch_no: number;
+  client_key: string;
+  delivered_on: string;
+  expected_on: string | null;
+  delivery_type: DeliveryType;
+  remark: string | null;
+  created_by: number;
+  created_at: CreatedAt;
+  voided_by: number | null;
+  voided_at: Date | null;
+  void_reason: string | null;
+}
+
+export interface DeliveryItemsTable {
+  id: Generated<number>;
+  delivery_id: number;
+  order_item_id: number;
+  received: Decimal;
+  accepted: Decimal;
+  reason: string | null;
+}
+
+export type ExceptionMethod = 'resend' | 'exchange' | 'refund';
+export interface OrderExceptionsTable {
+  id: Generated<number>;
+  order_id: number;
+  order_item_id: number;
+  type: 'rejected' | 'short';
+  quantity: Decimal;
+  note: string | null;
+  delivery_id: number | null;
+  method: ExceptionMethod | null;
+  method_by: number | null;
+  method_at: Date | null;
+  refund_id: number | null;
+  closed_at: Date | null;
+  created_by: number;
+  created_at: CreatedAt;
+  voided_at: Date | null;
+}
+
+export interface RefundsTable {
+  id: Generated<number>;
+  order_id: number;
+  amount: number;
+  refunded_on: string;
+  created_by: number;
+  created_at: CreatedAt;
+  voided_by: number | null;
+  voided_at: Date | null;
+  void_reason: string | null;
+}
+
+export interface SupplierRatingsTable {
+  id: Generated<number>;
+  order_id: number;
+  supplier_id: number;
+  stars: number;
+  comment: string | null;
+  created_by: number;
+  created_at: CreatedAt;
+}
+
+export interface WarehousesTable {
+  id: Generated<number>;
+  name: string;
+  created_at: CreatedAt;
+}
+
+export interface StockTable {
+  material_id: number;
+  warehouse_id: number;
+  quantity: Decimal;
+  updated_at: UpdatedAt;
+}
+
+export type StockDocType = 'purchase_in' | 'direct_in' | 'direct_out' | 'merge';
+export interface StockDocsTable {
+  id: Generated<number>;
+  doc_no: string;
+  type: StockDocType;
+  warehouse_id: number;
+  project_id: number | null;
+  delivery_id: number | null;
+  reversal_of: number | null;
+  created_by: number;
+  created_at: CreatedAt;
+}
+
+export interface StockDocItemsTable {
+  id: Generated<number>;
+  doc_id: number;
+  material_id: number;
+  quantity: Decimal;
+  stock_unit: string;
+  order_item_id: number | null;
+  unit_cost: Decimal | null;
+}
+
+export interface StockLedgerTable {
+  id: Generated<number>;
+  material_id: number;
+  warehouse_id: number;
+  doc_id: number;
+  change_qty: Decimal;
+  balance: Decimal;
+  created_at: CreatedAt;
+}
+
 export interface Database {
+  deliveries: DeliveriesTable;
+  delivery_items: DeliveryItemsTable;
+  order_exceptions: OrderExceptionsTable;
+  refunds: RefundsTable;
+  supplier_ratings: SupplierRatingsTable;
+  warehouses: WarehousesTable;
+  stock: StockTable;
+  stock_docs: StockDocsTable;
+  stock_doc_items: StockDocItemsTable;
+  stock_ledger: StockLedgerTable;
   supplier_bank_accounts: SupplierBankAccountsTable;
   payments: PaymentsTable;
   notify_messages: NotifyMessagesTable;
