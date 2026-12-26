@@ -89,6 +89,25 @@ function withRole(db: Conn, role: Role) {
     .execute();
 }
 
+/**
+ * 待审批发给总经理。总经理自己提交的单不能自己批，就发给管理员。
+ */
+async function approvers(db: Conn, submitters: number[]) {
+  const can = (role: Role) =>
+    db
+      .selectFrom('users as u')
+      .innerJoin('user_roles as r', 'r.user_id', 'u.id')
+      .select('u.id')
+      .where('u.status', '=', 'active')
+      .where('r.role', '=', role)
+      .where('r.revoked_at', 'is', null)
+      .where('u.id', 'not in', submitters)
+      .execute();
+  const gms = await can('gm');
+  const ids = (gms.length ? gms : await can('admin')).map((u) => u.id);
+  return ids.length ? receivers(db).where('u.id', 'in', ids).orderBy('u.id').execute() : [];
+}
+
 const LINK_TEXT = { pending: '去审批', remind: '去审批', to_fill: '去补充', to_pay: '去查看', approved: '去查看', rejected: '去修改' } as const;
 
 /** 单据有变化时调用，和改单据在同一个事务里：单据没改成，消息也不会发 */
@@ -104,7 +123,7 @@ export async function notifyOrder(db: Conn, orderId: number, event: Exclude<Noti
     .executeTakeFirstOrThrow();
   const to =
     event === 'pending' || event === 'remind'
-      ? await withRole(db, 'gm')
+      ? await approvers(db, [o.created_by, o.submitted_by ?? o.created_by])
       : event === 'to_fill'
         ? await withRole(db, 'buyer')
         : event === 'to_pay'
@@ -139,7 +158,7 @@ export async function notifyOrder(db: Conn, orderId: number, event: Exclude<Noti
   }
 }
 
-/** 普通单 24 小时、加急单 2 小时没审批的，再提醒总经理一次 */
+/** 普通单 24 小时、加急单 2 小时没审批的，再提醒审批的人一次 */
 export async function enqueueReminders(db: Conn, now = new Date()): Promise<void> {
   const ago = (h: number) => new Date(now.getTime() - h * 3600_000);
   const rows = await db

@@ -193,7 +193,6 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
         lastPrice: null,
       })),
       filesEnabled: storage !== null,
-      canCreate: !hasRole(auth, 'gm'),
     };
   });
 
@@ -209,7 +208,6 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
   });
 
   async function createDraft(auth: AuthInfo, clientKey: string, content: OrderContent): Promise<{ id: number; rev: number; existed: boolean }> {
-    if (hasRole(auth, 'gm')) throw forbidden('总经理账号不能提交采购单，请同事代为提交');
     const r = await resolveContent(db, content);
     try {
       const ins = await db
@@ -239,7 +237,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
 
   function assertEditable(auth: AuthInfo, o: Order, rev: number) {
     if (!isEditing(o.status)) throw stale(o);
-    if (!permissions(auth, o).edit) throw forbidden(hasRole(auth, 'gm') ? '总经理账号不能提交采购单，请同事代为提交' : undefined);
+    if (!permissions(auth, o).edit) throw forbidden();
     if (o.rev !== rev) throw conflict('这张单刚刚在别处改过，请重新打开再填', { rev: o.rev });
   }
 
@@ -303,6 +301,21 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
     return rows.map((r) => ({ date: todayCN(r.submitted_at!), user: r.user, material: fullName(r), quantity: `${trimDecimal(r.quantity)} ${r.stock_unit}` }));
   }
 
+  /** 不能审批自己提交的单，所以至少要有另外一位总经理或管理员，不然这张单永远没人能批 */
+  async function assertApprover(trx: Trx, submitters: number[]) {
+    const other = await trx
+      .selectFrom('users as u')
+      .innerJoin('user_roles as r', 'r.user_id', 'u.id')
+      .select('u.id')
+      .where('u.status', '=', 'active')
+      .where('r.role', 'in', ['gm', 'admin'])
+      .where('r.revoked_at', 'is', null)
+      .where('u.id', 'not in', submitters)
+      .limit(1)
+      .executeTakeFirst();
+    if (!other) throw badRequest('不能审批自己提交的单，现在又没有别的总经理或管理员能审批。请先在员工管理里再设一位总经理或管理员');
+  }
+
   app.post('/:id/submit', async (req) => {
     const auth = requireUser(req);
     const id = idParam(req);
@@ -312,6 +325,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
       assertEditable(auth, o, b.rev);
       const r = await resolveContent(trx, b.content, true);
       const { lines, freight, total } = checkSubmit(r, b.content);
+      await assertApprover(trx, [o.created_by, auth.userId]);
       const ids = lines.map((l) => l.id);
       if (!b.confirmDuplicate) {
         const duplicates = await recentSame(trx, id, r.project!.id, ids);
@@ -386,7 +400,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
     const { clientKey } = parse(z.object({ clientKey: clientKeySchema }), req.body);
     const o = await db.selectFrom('purchase_orders').selectAll().where('id', '=', idParam(req)).where('deleted_at', 'is', null).executeTakeFirst();
     if (!o || !canView(auth, o)) throw notFound('找不到这张单');
-    if (!permissions(auth, o).copy) throw forbidden(hasRole(auth, 'gm') ? '总经理账号不能提交采购单，请同事代为提交' : '草稿不用复制，直接接着填就行');
+    if (!permissions(auth, o).copy) throw forbidden('草稿不用复制，直接接着填就行');
     const from = await contentOf(db, o);
     const project = o.project_id ? await db.selectFrom('projects').select('status').where('id', '=', o.project_id).executeTakeFirst() : null;
     const supplier = o.supplier_id ? await db.selectFrom('suppliers').select('status').where('id', '=', o.supplier_id).executeTakeFirst() : null;
@@ -433,7 +447,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
     return items.map((i) => ({ item: i, unitPrice: trimDecimal(i.unit_price, 2), compare: compare.get(i.material_id) ?? null }));
   }
 
-  /** 给总经理的待审批列表，加急的在最前面，其余先提交的在前 */
+  /** 给总经理和管理员的待审批列表，加急的在最前面，其余先提交的在前 */
   app.get('/pending', async (req) => {
     const auth = requireRole(req, 'gm');
     const rows = await db
@@ -905,6 +919,9 @@ export async function orderTodos(db: DB, auth: AuthInfo) {
       .selectFrom('purchase_orders')
       .select([sql<number>`count(*)`.as('n'), sql<number>`coalesce(sum(urgent), 0)`.as('urgent')])
       .where('status', '=', 'pending')
+      // 自己提交的不能自己批，不算
+      .where('created_by', '!=', auth.userId)
+      .where('submitted_by', '!=', auth.userId)
       .executeTakeFirstOrThrow();
     if (Number(r.n)) {
       const u = Number(r.urgent);

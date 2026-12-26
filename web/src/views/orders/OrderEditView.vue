@@ -234,7 +234,6 @@ async function openNew() {
   } catch (err) {
     if (!local) throw err;
   }
-  if (form.value && !form.value.canCreate) return;
   if (local) {
     showToast('接着上次没填完的填');
     useLocal(local);
@@ -407,7 +406,7 @@ async function send(kind: 'submit' | 'handoff', confirmDuplicate = false): Promi
   const r = await api.post<{ orderNo: string }>(`/orders/${orderId.value}/${kind}`, { rev, content: c, ...(kind === 'submit' ? { confirmDuplicate } : {}) });
   closed = true;
   clearLocal(userId, orderId.value);
-  showToast({ message: kind === 'submit' ? '已提交，等总经理审批' : '已交给采购员', type: 'success' });
+  showToast({ message: kind === 'submit' ? '已提交，等审批' : '已交给采购员', type: 'success' });
   await router.replace(`/o/${r.orderNo}`);
 }
 async function finish(kind: 'submit' | 'handoff') {
@@ -474,11 +473,10 @@ const title = computed(() => ({ to_fill: '补充采购单', rejected: '修改采
     </PageHeader>
     <div v-if="loading" class="center-loading"><van-loading /></div>
     <van-empty v-else-if="loadError" image="error" :description="loadError" />
-    <van-empty v-else-if="isNew && form && !form.canCreate" image="search" description="总经理账号不能提交采购单，请同事代为提交" />
     <template v-else>
       <van-notice-bar v-if="rejectReason" wrapable :scrollable="false" color="#b91c1c" background="#fef2f2">驳回原因：{{ rejectReason }}</van-notice-bar>
       <van-notice-bar v-else-if="status === 'to_fill'" wrapable :scrollable="false">{{ creator }} 请你补充供应商和价格，补好后提交审批。</van-notice-bar>
-      <van-notice-bar v-else-if="status === 'revising'" wrapable :scrollable="false">改完要重新提交，由总经理审批。</van-notice-bar>
+      <van-notice-bar v-else-if="status === 'revising'" wrapable :scrollable="false">改完要重新提交审批。</van-notice-bar>
 
       <van-cell-group inset class="group">
         <van-cell v-if="isNew && !c.items.length" title="从以前的单据复制（再来一单）" icon="replay" is-link to="/orders" />

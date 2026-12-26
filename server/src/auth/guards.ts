@@ -16,8 +16,12 @@ export function requireUser(req: FastifyRequest, opts: { allowMustChange?: boole
   return auth;
 }
 
+/** 总经理和管理员权限完全一样：能做其中一个能做的事，另一个就也能做 */
+const TOP: Role[] = ['gm', 'admin'];
+const isTop = (r: Role) => TOP.includes(r);
+
 export function hasRole(auth: AuthInfo, ...roles: Role[]): boolean {
-  return roles.some((r) => auth.roles.includes(r));
+  return roles.some((r) => auth.roles.includes(r)) || (roles.some(isTop) && auth.roles.some(isTop));
 }
 
 /** 要求有其中任一角色。 */

@@ -399,7 +399,6 @@ export interface OrderForm {
   suppliers: Array<{ id: number; name: string; status: SupplierRow['status']; statusLabel: string }>;
   materials: MaterialRow[];
   filesEnabled: boolean;
-  canCreate: boolean;
 }
 
 export interface PushStatus {

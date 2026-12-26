@@ -32,6 +32,10 @@ export async function loadMe(): Promise<Me | null> {
   return session.me;
 }
 
+/** 总经理和管理员权限完全一样（和后端 guards.ts 一致） */
+const isTop = (r: Role) => r === 'gm' || r === 'admin';
+
 export function hasRole(...roles: Role[]): boolean {
-  return !!session.me && roles.some((r) => session.me!.roles.includes(r));
+  const mine = session.me?.roles ?? [];
+  return roles.some((r) => mine.includes(r)) || (roles.some(isTop) && mine.some(isTop));
 }

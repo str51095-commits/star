@@ -110,11 +110,15 @@ describe('标题和正文', () => {
 });
 
 describe('设置推送', () => {
-  it('只有管理员能设；不能两个人用同一个；令牌不全部显示', async () => {
-    expect((await gm.put(`/api/admin/users/${uid['马总']}/push`, { mode: 'owner' })).statusCode).toBe(403);
-    expect((await gm.get('/api/admin/push')).statusCode).toBe(403);
-    expect((await gm.get('/api/admin/push/messages')).statusCode).toBe(403);
-    expect((await gm.post(`/api/admin/users/${uid['马总']}/push-test`)).statusCode).toBe(403);
+  it('只有总经理和管理员能设；不能两个人用同一个；令牌不全部显示', async () => {
+    for (const c of [buyer, finance, staff]) {
+      expect((await c.put(`/api/admin/users/${uid['马总']}/push`, { mode: 'owner' })).statusCode).toBe(403);
+      expect((await c.get('/api/admin/push')).statusCode).toBe(403);
+      expect((await c.get('/api/admin/push/messages')).statusCode).toBe(403);
+    }
+    // 这个接口每分钟限 5 次，只试一次
+    expect((await staff.post(`/api/admin/users/${uid['马总']}/push-test`)).statusCode).toBe(403);
+    expect((await gm.get('/api/admin/push')).statusCode).toBe(200);
     expect((await admin.get('/api/admin/push')).json().missing.map((m: any) => m.name)).toEqual(['马总', '财务']);
     expect((await admin.post(`/api/admin/users/${uid['马总']}/push-test`)).statusCode).toBe(400);
     expect((await setPush('马总', 'friend')).statusCode).toBe(400);
@@ -184,6 +188,16 @@ describe('单据的消息', () => {
     await drain();
     expect(sent.slice(1).map((m) => m.to).sort()).toEqual(['buyertoken04', 'stafftoken03']);
     expect((await finance.get('/api/todos')).json().items[0]).toMatchObject({ title: '1 张单待付款' });
+    await clear();
+  });
+  it('总经理自己提交的单，发给管理员审批', async () => {
+    const c = content();
+    const d = (await gm.post('/api/orders', { clientKey: `notify-key-${++seq}`, content: c })).json();
+    expect((await gm.post(`/api/orders/${d.id}/submit`, { rev: 1, content: c, confirmDuplicate: true })).statusCode).toBe(200);
+    await drain();
+    // 管理员是推送账号本人，不带好友令牌
+    expect(sent.map((m) => [m.to, m.title.split('｜')[0]])).toEqual([[null, '待审批']]);
+    expect((await admin.post(`/api/orders/${d.id}/reject`, { version: 1, reason: '测试' })).statusCode).toBe(200);
     await clear();
   });
   it('没提交成功的不发', async () => {

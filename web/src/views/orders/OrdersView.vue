@@ -14,7 +14,6 @@ import type { OrderRow } from '../../types';
 const route = useRoute();
 const router = useRouter();
 const canAll = hasRole('gm', 'buyer', 'finance', 'admin', 'warehouse');
-const canCopy = !hasRole('gm');
 const FILTERS = [
   { label: '全部', value: '' },
   { label: '没提交的', value: 'draft,to_fill,rejected,revising' },
@@ -57,7 +56,7 @@ async function copy(o: OrderRow) {
 <template>
   <div class="page">
     <PageHeader :title="title" back="/">
-      <template v-if="canCopy" #right><router-link to="/order/new" class="nav-link">我要采购</router-link></template>
+      <template #right><router-link to="/order/new" class="nav-link">我要采购</router-link></template>
     </PageHeader>
     <van-tabs v-if="canAll" v-model:active="scope">
       <van-tab title="我的单据" name="mine" />
@@ -78,7 +77,7 @@ async function copy(o: OrderRow) {
           <span class="muted small">{{ o.orderNo ?? '草稿' }} · {{ scope === 'all' ? `${o.creator} · ` : '' }}{{ fmtRelative(o.time) }}</span>
           <b class="money">{{ comma(o.total) }}</b>
         </div>
-        <div v-if="canCopy && o.orderNo" class="ops">
+        <div v-if="o.orderNo" class="ops">
           <van-button size="small" round plain type="primary" icon="replay" :loading="copying === o.id" @click.stop="copy(o)">再来一单</van-button>
         </div>
       </div>

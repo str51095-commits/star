@@ -17,7 +17,7 @@ export interface AccountInput {
 }
 
 export const contextOf = (supplierId: number) => `supplier:${supplierId}`;
-/** 完整账号只有财务和管理员能看到；回单上也有完整账号，同样处理 */
+/** 完整账号只有财务、总经理和管理员能看到；回单上也有完整账号，同样处理 */
 export const canSeeAccount = (auth: AuthInfo) => hasRole(auth, 'finance', 'admin');
 const same = (a: string, b: string) => supplierKey(a) === supplierKey(b);
 export const sameNumber = (a: string | null, b: string) => a !== null && a.replaceAll('-', '') === b.replaceAll('-', '');

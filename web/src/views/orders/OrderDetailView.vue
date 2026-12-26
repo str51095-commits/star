@@ -94,7 +94,7 @@ async function revise() {
     const pending = o.value.status === 'pending';
     await showConfirmDialog({
       title: pending ? '撤回这张单？' : '撤回修改？',
-      message: pending ? '总经理还没审批。撤回后可以修改，改完要重新提交。' : '改完以后要重新提交，由总经理再审批一次。',
+      message: pending ? '还没审批。撤回后可以修改，改完要重新提交。' : '改完以后要重新提交，再审批一次。',
       confirmButtonText: pending ? '撤回' : '撤回修改',
     });
   } catch {
@@ -224,7 +224,7 @@ const ensureId = async () => o.value.id;
           <van-cell v-if="!d.payment.receipts" title="回单" :value="d.payment.receiptCount ? `已上传 ${d.payment.receiptCount} 份` : '还没上传'" />
           <van-cell v-if="d.can.voidPayment" title="登记错了？作废重新登记" is-link class="blue" @click="voidPayOpen = true" />
         </van-cell-group>
-        <OrderFiles v-if="d.payment.receipts" title="付款回单（只有财务和管理员能看）" path="payment/files" :files="d.payment.receipts" :enabled="d.filesEnabled" :can-edit="d.can.receipts" :ensure-id="ensureId" @change="load" />
+        <OrderFiles v-if="d.payment.receipts" title="付款回单" path="payment/files" :files="d.payment.receipts" :enabled="d.filesEnabled" :can-edit="d.can.receipts" :ensure-id="ensureId" @change="load" />
       </template>
 
       <div class="section-title">收货</div>
@@ -246,7 +246,7 @@ const ensureId = async () => o.value.id;
         <van-button v-if="d.can.void" block round plain type="danger" @click="voidOpen = true">作废这张单</van-button>
       </div>
 
-      <div v-if="d.can.approveBlockedSelf" class="bottom-bar muted">这张单是你自己提交的，不能自己审批。</div>
+      <div v-if="d.can.approveBlockedSelf" class="bottom-bar muted">这张单是你自己提交的，不能自己审批，要等另一位总经理或管理员批。</div>
       <div v-else-if="d.can.approve" class="bottom-bar">
         <van-button round plain type="danger" :disabled="!!busy" @click="rejectOpen = true">驳回</van-button>
         <van-button round type="primary" :loading="busy === 'approve'" @click="approve">批准</van-button>

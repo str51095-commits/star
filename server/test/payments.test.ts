@@ -185,19 +185,19 @@ describe('作废登记', () => {
 });
 
 describe('账号保密', () => {
-  it('完整账号只有财务和管理员能看；其他人后 4 位；仓管看不到账户；无关的人看不到单', async () => {
+  it('完整账号只有财务、总经理和管理员能看；其他人后 4 位；仓管看不到账户；无关的人看不到单', async () => {
     const o = await approved();
     await pay(o.id, { confirmed: ['account_changed', 'holder_mismatch'] });
-    for (const c of [finance, admin]) {
+    for (const c of [finance, admin, gm]) {
       expect((await detail(c, o.id)).payment.account.account).toBe(NUM);
       expect((await c.get(`/api/suppliers/${supplier}`)).json().accounts[0]).toMatchObject({ account: NUM, lastPaidOn: today });
     }
-    for (const c of [gm, buyer, staff]) {
+    for (const c of [buyer, staff]) {
       const r = await c.get(`/api/orders/${o.id}`);
       expect(r.body).not.toContain(NUM);
       expect(r.json().payment.account).toMatchObject({ tail: '0123', account: null, full: false });
     }
-    for (const c of [gm, buyer]) {
+    for (const c of [buyer]) {
       const r = await c.get(`/api/suppliers/${supplier}`);
       expect(r.body).not.toContain(NUM);
       expect(r.json().accounts[0].tail).toBe('0123');
@@ -221,16 +221,16 @@ describe('账号保密', () => {
 });
 
 describe('回单', () => {
-  it('财务上传；只有财务和管理员能打开；作废后不显示', async () => {
+  it('财务上传；只有财务、总经理和管理员能打开；作废后不显示', async () => {
     const o = await approved();
     const url = `/api/orders/${o.id}/payment/files`;
     expect((await finance.upload(`${url}?name=r.pdf`, PDF)).statusCode).toBe(404);
     await pay(o.id, { confirmed: ['account_changed', 'holder_mismatch'] });
     for (const c of [staff, buyer, gm]) expect((await c.upload(url, PDF)).statusCode).toBe(403);
     const fid = (await finance.upload(`${url}?name=r.pdf`, PDF)).json().id;
-    for (const c of [finance, admin]) expect((await c.get(`/api/attachments/${fid}`)).body).toBe(PDF.toString());
-    for (const c of [gm, buyer, staff, warehouse, other]) expect((await c.get(`/api/attachments/${fid}`)).statusCode).toBe(404);
-    expect((await detail(gm, o.id)).payment).toMatchObject({ receiptCount: 1, receipts: null });
+    for (const c of [finance, admin, gm]) expect((await c.get(`/api/attachments/${fid}`)).body).toBe(PDF.toString());
+    for (const c of [buyer, staff, warehouse, other]) expect((await c.get(`/api/attachments/${fid}`)).statusCode).toBe(404);
+    expect((await detail(buyer, o.id)).payment).toMatchObject({ receiptCount: 1, receipts: null });
     expect((await detail(finance, o.id)).payment.receipts).toMatchObject([{ id: fid, name: 'r.pdf' }]);
     expect((await gm.post(`${url}/${fid}/void`)).statusCode).toBe(403);
     expect((await finance.post(`${url}/${fid}/void`)).statusCode).toBe(200);
@@ -240,13 +240,13 @@ describe('回单', () => {
 });
 
 describe('已付款未到货', () => {
-  it('总经理、采购员、财务能看；金额不含运费；早到期的在前，过期的标出来', async () => {
-    for (const c of [admin, staff, warehouse]) expect((await c.get('/api/orders/unreceived')).statusCode).toBe(403);
+  it('总经理、管理员、采购员、财务能看；金额不含运费；早到期的在前，过期的标出来', async () => {
+    for (const c of [staff, warehouse]) expect((await c.get('/api/orders/unreceived')).statusCode).toBe(403);
     const o = await approved({ items: [{ materialId: cable, unitPrice: '1.5', quantity: '3', unitKey: '' }] });
     const was = (await gm.get('/api/orders/unreceived')).json();
     await pay(o.id, { confirmed: ['account_changed', 'holder_mismatch'] });
     await ctx.db.updateTable('purchase_orders').set({ expected_on: addDays(today, -2) }).where('id', '=', o.id).execute();
-    for (const c of [gm, buyer, finance]) {
+    for (const c of [gm, admin, buyer, finance]) {
       const r = (await c.get('/api/orders/unreceived?limit=3')).json();
       expect(r.total).toBe(was.total + 1);
       expect(Number(r.amount) - Number(was.amount)).toBeCloseTo(4.5);

@@ -57,27 +57,25 @@ export function permissions(auth: AuthInfo, o: OrderHead) {
   const mine = o.created_by === auth.userId;
   const buyer = hasRole(auth, 'buyer');
   const gm = hasRole(auth, 'gm');
-  // 总经理不提交采购单，由同事代为提交（D6）
   const edit =
-    !gm &&
-    ((o.status === 'draft' && mine) ||
-      (o.status === 'to_fill' && buyer) ||
-      (o.status === 'rejected' && (mine || o.submitted_by === auth.userId)) ||
-      (o.status === 'revising' && (mine || buyer)));
+    (o.status === 'draft' && mine) ||
+    (o.status === 'to_fill' && buyer) ||
+    (o.status === 'rejected' && (mine || o.submitted_by === auth.userId)) ||
+    (o.status === 'revising' && (mine || buyer));
   const selfSubmitted = mine || o.submitted_by === auth.userId;
   return {
     edit,
-    handoff: o.status === 'draft' && mine && !gm,
+    handoff: o.status === 'draft' && mine,
     remove: o.status === 'draft' && mine,
     approve: o.status === 'pending' && gm && !selfSubmitted,
-    /** 是总经理，但这张单是自己提交的 */
+    /** 有审批权限，但这张单是自己提交的 */
     approveBlockedSelf: o.status === 'pending' && gm && selfSubmitted,
     /** 待审批：谁提交的谁能撤回；已批准、还没付款：提交人或采购员撤回，要重新审批（B8） */
-    revise: !gm && ((o.status === 'pending' && selfSubmitted) || (o.status === 'to_pay' && (mine || buyer))),
+    revise: (o.status === 'pending' && selfSubmitted) || (o.status === 'to_pay' && (mine || buyer)),
     void: VOIDABLE.includes(o.status) && (mine || gm),
     delivery: (o.status === 'pending' || o.status === 'to_pay' || (PAID.includes(o.status) && o.status !== 'done')) && (mine || buyer),
     files: o.status !== 'done' && o.status !== 'voided' && (mine || (buyer && o.status !== 'draft')),
-    copy: o.status !== 'draft' && !gm,
+    copy: o.status !== 'draft',
     pay: o.status === 'to_pay' && hasRole(auth, 'finance'),
     /** 登记错了可以作废重来；开始验收以后不行 */
     voidPayment: o.status === 'to_receive' && hasRole(auth, 'finance'),

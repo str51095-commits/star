@@ -168,7 +168,7 @@ async function copyTempPw() {
         </van-checkbox-group>
       </van-cell-group>
       <div class="hint">
-        总经理：审批；采购员：补价格、选供应商；财务：付款登记；仓管：验收入库、库存；管理员：管员工和系统。
+        总经理和管理员：权限一样，审批、管员工和系统，能看到全部；采购员：补价格、选供应商；财务：付款登记；仓管：验收入库、库存。
       </div>
 
       <div class="actions">

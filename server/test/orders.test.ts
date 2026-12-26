@@ -142,9 +142,6 @@ describe('草稿', () => {
     expect((await staff.post(`/api/orders/${id}/delete`)).statusCode).toBe(200);
     expect((await staff.get(`/api/orders/${id}`)).statusCode).toBe(404);
   });
-  it('总经理不能填单', async () => {
-    expect((await gm.post('/api/orders', { clientKey: key(), content: content() })).json().error).toContain('请同事代为提交');
-  });
 });
 
 describe('提交前检查', () => {
@@ -212,7 +209,7 @@ describe('提交、审批、价格历史', () => {
     for (const c of [other, wh]) expect((await c.get(`/api/orders/${first.id}`)).statusCode).toBe(404);
     expect((await other.get('/api/orders?scope=all')).statusCode).toBe(403);
     expect((await wh.get('/api/orders?scope=all')).json().total).toBe(0);
-    for (const c of [staff, buyer, finance, admin]) {
+    for (const c of [staff, buyer, finance]) {
       expect((await approve(first.id, 1, c)).statusCode).toBe(403);
       expect((await c.post('/api/orders/batch-approve', { items: [{ id: first.id, version: 1 }] })).statusCode).toBe(403);
       expect((await c.get('/api/orders/pending')).statusCode).toBe(403);
@@ -340,6 +337,28 @@ describe('提交、审批、价格历史', () => {
     expect((await get(staff, d.id)).can.revise).toBe(true);
     expect((await buyer.post(`/api/orders/${d.id}/revise`)).statusCode).toBe(200);
   });
+  it('总经理和管理员权限一样：都能采购，互相审批；自己的不能批；没有别人能批时不让提交', async () => {
+    const mine = async (c: Client) => (await c.get('/api/todos')).json().items.find((x: any) => x.key === 'pending_orders')?.title ?? null;
+    for (const [a, b] of [[gm, admin], [admin, gm]] as const) {
+      const [ta, tb] = [await mine(a), await mine(b)];
+      const o = await submit(a);
+      expect((await approve(o.id, 1, a)).json().error).toContain('自己提交');
+      expect((await get(a, o.id)).can).toMatchObject({ approve: false, approveBlockedSelf: true, revise: true });
+      expect(await mine(a)).toBe(ta);
+      expect(await mine(b)).not.toBe(tb);
+      expect((await b.get('/api/orders/pending')).json().items.find((x: any) => x.id === o.id)).toMatchObject({ self: false });
+      expect((await approve(o.id, 1, b)).statusCode).toBe(200);
+      expect((await a.post(`/api/orders/${o.id}/revise`)).statusCode).toBe(200);
+      expect((await b.post(`/api/orders/${o.id}/void`, { reason: '测试' })).statusCode).toBe(200);
+    }
+    const d = await draft(gm);
+    await ctx.db.updateTable('users').set({ status: 'disabled' }).where('phone', '=', '13800000001').execute();
+    const send = () => gm.post(`/api/orders/${d.id}/submit`, { rev: 1, content: content(), confirmDuplicate: true });
+    expect((await send()).json().error).toContain('没有别的总经理或管理员');
+    await ctx.db.updateTable('users').set({ status: 'active' }).where('phone', '=', '13800000001').execute();
+    expect((await send()).statusCode).toBe(200);
+    expect((await gm.post(`/api/orders/${d.id}/void`, { reason: '测试' })).statusCode).toBe(200);
+  });
   it('不能审批自己提交的', async () => {
     const o = await submit(gmStaff);
     const uid = (await ctx.db.selectFrom('users').select('id').where('phone', '=', '13800000008').executeTakeFirstOrThrow()).id;
@@ -411,7 +430,7 @@ describe('交给采购员、作废、改到货信息、再来一单', () => {
     const d = await get(staff, id);
     expect(d.content).toMatchObject({ projectId: project, supplierId: oldSupplier, items: [{ materialId: panel, unitPrice: '0.85', quantity: '20' }], freight: '30', expectedOn: later });
     expect((await other.post(`/api/orders/${o.id}/copy`, { clientKey: key() })).statusCode).toBe(404);
-    expect((await gm.post(`/api/orders/${o.id}/copy`, { clientKey: key() })).statusCode).toBe(403);
+    expect((await gm.post(`/api/orders/${o.id}/copy`, { clientKey: key() })).statusCode).toBe(200);
     expect((await staff.post(`/api/orders/${id}/submit`, { rev: 1, content: d.content, confirmDuplicate: true })).statusCode).toBe(200);
   });
   it('合并物资后，单据里的一起归过去，草稿自动换成保留的那条', async () => {

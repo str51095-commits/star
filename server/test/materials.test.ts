@@ -103,10 +103,10 @@ describe('物资库', () => {
     expect((await staff.get(`/api/materials/${ok.json().id}`)).json().material).toMatchObject({ priceUnit: 'W', stockUnit: '块', unitsPerStock: '550' });
   });
 
-  it('编辑：普通员工和总经理不行，采购员、仓管、管理员可以；别名能搜到', async () => {
+  it('编辑：普通员工不行，采购员、仓管、总经理、管理员可以；别名能搜到', async () => {
     const body = { name: '电力电缆', spec: 'YJV22-3×95', category: '电缆', priceUnit: '米', aliases: ['铠装电缆'], lowStock: '100' };
     expect((await staff.put(`/api/materials/${cable}`, body)).statusCode).toBe(403);
-    expect((await gm.put(`/api/materials/${cable}`, body)).statusCode).toBe(403);
+    expect((await gm.put(`/api/materials/${cable}`, body)).statusCode).toBe(200);
     expect((await wh.put(`/api/materials/${cable}`, body)).statusCode).toBe(200);
     expect((await staff.get('/api/materials?q=kzdl')).json().total).toBe(1);
     // 去掉别名后搜不到，再加回来也没问题

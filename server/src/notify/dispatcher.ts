@@ -36,16 +36,16 @@ export async function quota(db: Conn, now = new Date()) {
   return { used: Number(r.n), limit, pausedUntil: paused > now ? paused : null };
 }
 
-const ROLE_OF: Partial<Record<Message['event'], Role>> = { pending: 'gm', remind: 'gm', to_fill: 'buyer', to_pay: 'finance' };
+const ROLE_OF: Partial<Record<Message['event'], Role[]>> = { pending: ['gm', 'admin'], remind: ['gm', 'admin'], to_fill: ['buyer'], to_pay: ['finance'] };
 
 /** 发之前再看一眼还用不用发：排队（比如夜里）的时候单据可能已经处理了，人可能已经换岗了 */
 async function target(db: Conn, m: Message): Promise<{ to: string | null } | { skip: string }> {
   const u = await db.selectFrom('users').select(['status', 'push_mode', 'pushplus_to_token']).where('id', '=', m.user_id).executeTakeFirstOrThrow();
   if (u.status !== 'active') return { skip: '员工账号不是正常状态' };
   if (u.push_mode === 'none' || (u.push_mode === 'friend' && !u.pushplus_to_token)) return { skip: '这位员工没有设置微信推送' };
-  const role = ROLE_OF[m.event];
-  if (role) {
-    const has = await db.selectFrom('user_roles').select('id').where('user_id', '=', m.user_id).where('role', '=', role).where('revoked_at', 'is', null).executeTakeFirst();
+  const roles = ROLE_OF[m.event];
+  if (roles) {
+    const has = await db.selectFrom('user_roles').select('id').where('user_id', '=', m.user_id).where('role', 'in', roles).where('revoked_at', 'is', null).limit(1).executeTakeFirst();
     if (!has) return { skip: '这位员工已经不是这个角色了' };
   }
   if (m.order_id !== null) {

@@ -6,7 +6,7 @@ declare module 'vue-router' {
   interface RouteMeta {
     /** 不登录也能看 */
     public?: boolean;
-    /** 只有管理员能进 */
+    /** 只有总经理和管理员能进 */
     admin?: boolean;
     /** 有其中任一角色才能进 */
     roles?: Role[];

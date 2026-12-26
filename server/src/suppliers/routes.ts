@@ -154,7 +154,7 @@ export async function supplierRoutes(app: FastifyInstance, opts: { db: DB; stora
     const prices = canStats
       ? (await pricePoints(db, { supplierId: id })).slice(0, 200)
       : null;
-    // 收款账户不属于公开档案：总经理、采购员看后 4 位，财务和管理员看完整的
+    // 收款账户不属于公开档案：采购员看后 4 位，财务、总经理和管理员看完整的
     const accounts = canStats ? await supplierAccounts(db, auth, box, id) : null;
     return {
       accounts,
