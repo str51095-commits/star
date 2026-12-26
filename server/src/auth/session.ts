@@ -15,6 +15,8 @@ export interface AuthInfo {
   name: string;
   phone: string;
   roles: Role[];
+  /** 我当项目经理的项目；没有项目经理岗位的是空的 */
+  managed: number[];
   mustChangePassword: boolean;
 }
 
@@ -62,7 +64,7 @@ export async function activeRoles(db: Kysely<Database>, userId: number): Promise
     .where('user_id', '=', userId)
     .where('revoked_at', 'is', null)
     .execute();
-  const order: Role[] = ['admin', 'gm', 'buyer', 'finance', 'warehouse'];
+  const order: Role[] = ['admin', 'gm', 'buyer', 'finance', 'warehouse', 'pm'];
   return rows.map((r) => r.role).sort((a, b) => order.indexOf(a) - order.indexOf(b));
 }
 
@@ -95,12 +97,15 @@ export async function loadAuth(db: Kysely<Database>, token: string | undefined):
       .where('id', '=', row.session_id)
       .execute();
   }
+  const roles = await activeRoles(db, row.user_id);
+  const managed = roles.includes('pm') ? await db.selectFrom('projects').select('id').where('manager_id', '=', row.user_id).execute() : [];
   return {
     userId: row.user_id,
     sessionId: row.session_id,
     name: row.name,
     phone: row.phone,
-    roles: await activeRoles(db, row.user_id),
+    roles,
+    managed: managed.map((p) => p.id),
     mustChangePassword: row.must_change_password === 1,
   };
 }

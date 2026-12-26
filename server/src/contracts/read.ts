@@ -4,43 +4,57 @@ import { createCanvas, loadImage, type Canvas } from '@napi-rs/canvas';
 import JSZip from 'jszip';
 import { AppError, badRequest } from '../lib/errors.js';
 import { fitCanvas, Ocr } from './ocr.js';
-import { parseContract, type Contract, type Page, type Piece } from './parse.js';
+import { parseContract, parseList, type Contract, type MaterialList, type Page, type Piece } from './parse.js';
 
-/** 打开合同文件，读出文字和位置，再交给 parse.ts 找内容。只在内存里处理，不保存文件。 */
+/** 打开合同或材料清单，读出文字和位置，再交给 parse.ts 找内容。只在内存里处理，不保存文件。 */
 
-export interface ReadResult extends Contract {
+interface Source {
   /** text：文件里本来就有文字，读得准；ocr：从图片认的，要更仔细地核对 */
   source: 'text' | 'ocr';
   /** 页数太多时只读了前面几页 */
   truncated: boolean;
 }
 
+export type ReadResult = Contract & Source;
+export type ListResult = MaterialList & Source;
+
+/** 读哪一种：怎么找内容、算不算读出来了、有几行物资 */
+interface Kind<T> {
+  parse: (pages: Page[]) => T;
+  useful: (r: T) => boolean;
+  /** 两段字隔多远还算一句话（字高的倍数）。清单的列多、排得密，要收紧，不然两列会粘在一起 */
+  gap: number;
+}
+const CONTRACT: Kind<Contract> = { parse: parseContract, useful: (c) => c.items.length > 0 || c.supplier.name !== '', gap: 0.6 };
+const LIST: Kind<MaterialList> = { parse: parseList, useful: (l) => l.items.length > 0, gap: 0.35 };
+
 const MAX_PAGES = 8;
 /** 图片最多 6000 万像素，再大会占太多内存 */
 const MAX_PIXELS = 60_000_000;
 const PDFJS = path.dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json')) + path.sep;
 
-export async function readContract(file: Buffer): Promise<ReadResult> {
-  if (file.toString('latin1', 0, 1024).includes('%PDF-')) return readPdf(file);
+export const readContract = (file: Buffer): Promise<ReadResult> => read(file, CONTRACT);
+export const readList = (file: Buffer): Promise<ListResult> => read(file, LIST);
+
+async function read<T extends { items: unknown[] }>(file: Buffer, kind: Kind<T>): Promise<T & Source> {
+  const done = (pages: Page[], source: 'text' | 'ocr', truncated: boolean) => ({ ...kind.parse(pages), source, truncated });
+  if (file.toString('latin1', 0, 1024).includes('%PDF-')) return readPdf(file, kind);
   if (file.readUInt32BE(0) === 0x504b0304) return done(await docxPages(file), 'text', false);
   if (file.readUInt32BE(0) === 0xd0cf11e0) throw badRequest('这是旧版的 Word 文件（.doc）。请用 WPS 或 Word 打开，另存为 .docx 或 PDF 再上传');
   const size = imageSize(file);
   if (!size) throw badRequest('只能读 PDF、Word（.docx）和图片（JPG、PNG、WebP）');
   if (size.w * size.h > MAX_PIXELS) throw badRequest('图片太大了，请拍小一点或截图后再传');
   const img = await loadImage(file);
-  const pages = await new PageReader().read([async () => fitCanvas(img)]);
+  const pages = await new PageReader(kind).read([async () => fitCanvas(img)]);
   return done(pages, 'ocr', false);
 }
 
-function done(pages: Page[], source: 'text' | 'ocr', truncated: boolean): ReadResult {
-  return { ...parseContract(pages), source, truncated };
-}
-const useful = (c: Contract) => c.items.length > 0 || c.supplier.name !== '';
 
 // ---------- 图片 ----------
 
 /** 认字；第一页读不出物资表格时，试试转个方向（横着、倒着拍的） */
 class PageReader {
+  constructor(private kind: Pick<Kind<{ items: unknown[] }>, 'parse'>) {}
   private ocr: Promise<Ocr> | null = null;
   private turns = 0;
 
@@ -49,6 +63,7 @@ class PageReader {
     for (const [i, open] of sources.entries()) {
       const img = await open();
       let page = await this.page(img, this.turns);
+      const score = (p: Page) => scoreOf(p, this.kind);
       if (i === 0 && score(page) < TABLE) {
         for (const t of [2, 1, 3]) {
           const other = await this.page(img, t);
@@ -67,16 +82,16 @@ class PageReader {
     this.ocr ??= Ocr.create();
     const c = turns ? rotate(img, turns) : img;
     const pieces = await (await this.ocr).read(c);
-    return { width: c.width, pieces };
+    return { width: c.width, height: c.height, pieces };
   }
 }
 
 /** 方向对不对：认出物资表格最可靠（倒着的字有时也能认，但位置是反的），其次看认出几个常见的词 */
 const TABLE = 100;
-function score(p: Page): number {
+function scoreOf(p: Page, kind: Pick<Kind<{ items: unknown[] }>, 'parse'>): number {
   const text = p.pieces.map((x) => x.text).join('\n');
   const words = ['合同', '甲方', '乙方', '供方', '需方', '数量', '单价', '金额', '规格', '名称', '合计', '报价'].filter((w) => text.includes(w)).length;
-  return parseContract([p]).items.length ? TABLE + words : words;
+  return kind.parse([p]).items.length ? TABLE + words : words;
 }
 
 function rotate(img: Canvas, turns: number): Canvas {
@@ -118,7 +133,8 @@ export function imageSize(b: Buffer): { w: number; h: number } | null {
 
 // ---------- PDF ----------
 
-async function readPdf(file: Buffer): Promise<ReadResult> {
+async function readPdf<T extends { items: unknown[] }>(file: Buffer, kind: Kind<T>): Promise<T & Source> {
+  const done = (pages: Page[], source: 'text' | 'ocr') => ({ ...kind.parse(pages), source, truncated });
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const task = pdfjs.getDocument({
     data: new Uint8Array(file),
@@ -148,17 +164,25 @@ async function readPdf(file: Buffer): Promise<ReadResult> {
       if (!('str' in it) || !it.str.trim()) continue;
       const [x, y] = view.convertToViewportPoint(it.transform[4], it.transform[5]) as [number, number];
       const h = it.height || Math.hypot(it.transform[2], it.transform[3]) || 10;
-      pieces.push({ text: it.str, cx: x + it.width / 2, cy: y - h * 0.35, w: it.width, h });
+      pieces.push({ text: plainText(it.str), cx: x + it.width / 2, cy: y - h * 0.35, w: it.width, h });
     }
-    texts.push({ width: view.width, straight: true, pieces: joinRuns(pieces) });
+    texts.push({ width: view.width, height: view.height, straight: true, pieces: joinRuns(pieces, kind.gap) });
   }
   // 大部分页都有文字，而且能看懂，就不用认字了
   const chars = texts.map((p) => p.pieces.reduce((a, x) => a + x.text.length, 0));
-  if (chars.every((n) => n > 20)) {
-    const r = done(texts, 'text', truncated);
-    if (useful(r)) return r;
+  // 没几个字的页：里面没有图片就是空白页，不影响；有图片的可能是扫描件，要认字
+  const images = [pdfjs.OPS.paintImageXObject, pdfjs.OPS.paintInlineImageXObject, pdfjs.OPS.paintImageMaskXObject];
+  let readable = true;
+  for (const [i, n] of chars.entries()) {
+    if (n > 20 || !readable) continue;
+    const ops = await (await doc.getPage(list[i]!)).getOperatorList();
+    if (ops.fnArray.some((f) => images.includes(f))) readable = false;
   }
-  const pages = await new PageReader().read(
+  if (readable && chars.some((n) => n > 20)) {
+    const r = done(texts, 'text');
+    if (kind.useful(r)) return r;
+  }
+  const pages = await new PageReader(kind).read(
     list.map((n) => async () => {
       const page = await doc.getPage(n);
       const one = page.getViewport({ scale: 1 });
@@ -169,11 +193,20 @@ async function readPdf(file: Buffer): Promise<ReadResult> {
       return c;
     }),
   );
-  return done(pages, 'ocr', truncated);
+  return done(pages, 'ocr');
 }
 
+/**
+ * 有些 PDF 把常用字存成了"部首"专用的字（⽀、⻓），看着一样，其实是另一个字，搜不到也对不上，换回常用字。
+ * 前一段系统自带的换法能换，后一段要自己列。
+ */
+const RADICALS: Record<string, string> = Object.fromEntries(
+  [...'⺟母⺠民⻁虎⻄西⻅见⻆角⻉贝⻋车⻌辶⻓长⻔门⻘青⻙韦⻚页⻛风⻜飞⻝食⻢马⻣骨⻤鬼⻥鱼⻦鸟⻧卤⻨麦⻩黄⻬齐⻮齿⻰龙⻳龟㬵胶'].reduce<string[][]>((a, c, i, all) => (i % 2 ? a : [...a, [c, all[i + 1]!]]), []),
+);
+export const plainText = (t: string) => t.replace(/[\u2f00-\u2fd5]/g, (c) => c.normalize('NFKC')).replace(/[\u2e80-\u2eff㬵]/g, (c) => RADICALS[c] ?? c);
+
 /** PDF 里一句话常被拆成很多小段，挨得近的接起来 */
-function joinRuns(list: Piece[]): Piece[] {
+function joinRuns(list: Piece[], max: number): Piece[] {
   const out: Piece[] = [];
   const sorted = [...list].sort((a, b) => a.cy - b.cy || a.cx - b.cx);
   const lines: Piece[][] = [];
@@ -187,7 +220,7 @@ function joinRuns(list: Piece[]): Piece[] {
     let cur: Piece | null = null;
     for (const p of line) {
       const gap = cur ? p.cx - p.w / 2 - (cur.cx + cur.w / 2) : Infinity;
-      if (cur && gap < p.h * 0.6) {
+      if (cur && gap < p.h * max) {
         const x0 = cur.cx - cur.w / 2;
         const x1 = Math.max(cur.cx + cur.w / 2, p.cx + p.w / 2);
         cur.text += (gap > p.h * 0.2 ? ' ' : '') + p.text.trim();

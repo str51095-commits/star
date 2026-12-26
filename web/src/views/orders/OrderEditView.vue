@@ -250,6 +250,15 @@ async function openNew() {
     Object.assign(c, { projectId: p.project?.id ?? null, deliveryType: p.deliveryType, address: p.address, receiver: p.receiver });
     filling = false;
   }
+  // 从项目页面点过来的，用那个项目
+  const want = Number(route.query.project) || 0;
+  if (want && want !== c.projectId) {
+    const w = (await api.get<{ items: Project[] }>('/projects')).items.find((x) => x.id === want);
+    if (w) {
+      project.value = { id: w.id, name: w.name };
+      c.projectId = w.id;
+    }
+  }
 }
 
 async function openSaved(id: number) {

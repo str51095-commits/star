@@ -13,7 +13,7 @@ const refreshing = ref(false);
 const error = ref('');
 
 const isAdmin = computed(() => hasRole('admin'));
-const canProjects = computed(() => hasRole('gm', 'buyer', 'admin'));
+const canProjects = computed(() => hasRole('gm', 'buyer', 'finance', 'warehouse', 'pm'));
 const canStats = computed(() => hasRole('gm', 'finance'));
 const canUnreceived = computed(() => hasRole('gm', 'buyer', 'finance'));
 const unreceived = ref<Unreceived | null>(null);
@@ -105,6 +105,13 @@ const bigButtons = [
         </van-cell-group>
       </template>
 
+      <template v-if="canProjects">
+        <div class="section-title">项目</div>
+        <van-cell-group inset>
+          <van-cell title="项目（用料清单、领用、采购单）" icon="location-o" is-link to="/projects" />
+        </van-cell-group>
+      </template>
+
       <div class="section-title">费用</div>
       <van-cell-group inset>
         <van-cell title="预支、垫付、应酬" icon="balance-o" is-link to="/expenses" />
@@ -120,7 +127,6 @@ const bigButtons = [
       <div class="section-title">资料</div>
       <van-cell-group inset>
         <van-cell v-if="canStats" title="统计报表" icon="bar-chart-o" is-link to="/stats" />
-        <van-cell v-if="canProjects" title="项目管理" icon="location-o" is-link to="/projects" />
         <van-cell title="物资库（看历史价格）" icon="cluster-o" is-link to="/materials" />
         <van-cell title="供应商" icon="shop-o" is-link to="/suppliers" />
         <van-cell v-if="canImport" title="Excel 导入" icon="down" is-link to="/import" />

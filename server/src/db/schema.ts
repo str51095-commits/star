@@ -7,7 +7,7 @@ type UpdatedAt = ColumnType<Date, Date | undefined, Date>;
 type ReadOnly<T> = ColumnType<T, never, never>;
 
 export type UserStatus = 'pending' | 'active' | 'disabled' | 'rejected';
-export type Role = 'gm' | 'buyer' | 'finance' | 'warehouse' | 'admin';
+export type Role = 'gm' | 'buyer' | 'finance' | 'warehouse' | 'admin' | 'pm';
 export type PushMode = 'none' | 'owner' | 'friend';
 
 export interface UsersTable {
@@ -265,11 +265,35 @@ export interface ProjectsTable {
   is_stock: ColumnType<number, number | undefined, never>;
   budget: number | null;
   capacity_kw: Decimal | null;
+  manager_id: number | null;
   created_by: number | null;
   ended_by: number | null;
   ended_at: Date | null;
   created_at: CreatedAt;
   updated_at: UpdatedAt;
+}
+
+export interface ProjectListsTable {
+  id: Generated<number>;
+  project_id: number;
+  version: number;
+  client_key: string;
+  created_by: number;
+  created_at: CreatedAt;
+  replaced_by: number | null;
+  replaced_at: Date | null;
+  active_project_id: ColumnType<number | null, never, never>;
+}
+export interface ProjectListItemsTable {
+  id: Generated<number>;
+  list_id: number;
+  seq: number;
+  group_name: string;
+  material_id: number;
+  name: string;
+  spec: string;
+  stock_unit: string;
+  quantity: Decimal;
 }
 
 export interface DocSequencesTable {
@@ -697,6 +721,8 @@ export interface Database {
   notify_messages: NotifyMessagesTable;
   notify_attempts: NotifyAttemptsTable;
   projects: ProjectsTable;
+  project_lists: ProjectListsTable;
+  project_list_items: ProjectListItemsTable;
   doc_sequences: DocSequencesTable;
   purchase_orders: PurchaseOrdersTable;
   purchase_order_items: PurchaseOrderItemsTable;

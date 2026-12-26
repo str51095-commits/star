@@ -11,6 +11,7 @@ import { writeLog } from '../lib/oplog.js';
 import { idParam, pageQuery } from '../lib/params.js';
 import { cleanText, isDuplicate, searchPatterns } from '../lib/text.js';
 import { parse } from '../lib/validate.js';
+import { listNote, listUsage } from '../projects/list.js';
 import { fullName, nextDocNo } from '../orders/service.js';
 import { lockMaterials, moveStock, qty, qtyText, stockOf, WAREHOUSE } from './service.js';
 
@@ -216,7 +217,7 @@ export async function stockRoutes(app: FastifyInstance, opts: { db: DB }) {
 
   // ---------- 领用单、退库单 ----------
 
-  const canViewRequest = (auth: AuthInfo, r: Request) => r.created_by === auth.userId || hasRole(auth, ...VIEWERS);
+  const canViewRequest = (auth: AuthInfo, r: Request) => r.created_by === auth.userId || hasRole(auth, ...VIEWERS) || auth.managed.includes(r.project_id);
   async function lockRequest(trx: Trx, req: FastifyRequest): Promise<Request> {
     const r = await trx.selectFrom('stock_requests').selectAll().where('id', '=', idParam(req)).forUpdate().executeTakeFirst();
     if (!r || !canViewRequest(req.auth!, r)) throw notFound('找不到这张单');
@@ -230,16 +231,20 @@ export async function stockRoutes(app: FastifyInstance, opts: { db: DB }) {
   app.get('/requests', async (req) => {
     const auth = requireUser(req);
     const { q, limit, offset } = pageQuery(req);
-    const { scope, status } = req.query as { scope?: string; status?: string };
+    const { scope, status, project } = req.query as { scope?: string; status?: string; project?: string };
+    const projectId = Number(project) || 0;
     const all = scope === 'all';
-    if (all && !hasRole(auth, ...VIEWERS)) throw forbidden();
+    const seeAll = hasRole(auth, ...VIEWERS);
+    if (all && !seeAll && !hasRole(auth, 'pm')) throw forbidden();
     const base = db
       .selectFrom('stock_requests as r')
       .innerJoin('projects as p', 'p.id', 'r.project_id')
       .innerJoin('users as u', 'u.id', 'r.created_by')
       .where((eb) =>
         eb.and([
-          ...(all ? [] : [eb('r.created_by', '=', auth.userId)]),
+          // 项目经理的"全部"是自己项目的
+          ...(all ? (seeAll ? [] : [auth.managed.length ? eb('r.project_id', 'in', auth.managed) : sql<boolean>`false`]) : [eb('r.created_by', '=', auth.userId)]),
+          ...(projectId ? [eb('r.project_id', '=', projectId)] : []),
           ...(status === 'pending' ? [eb('r.status', '=', 'pending' as const)] : []),
           ...like(q).map((w) =>
             eb.or([
@@ -347,6 +352,8 @@ export async function stockRoutes(app: FastifyInstance, opts: { db: DB }) {
     ]);
     const stock = await stockOf(db, items.map((i) => i.material_id));
     const pending = r.status === 'pending';
+    // 等确认的领用单：和项目的用料清单比一下，领超的标出来（D41）
+    const usage = pending && r.type === 'issue' ? await listUsage(db, r.project_id) : null;
     const keeper = hasRole(auth, 'warehouse');
     return {
       id: r.id,
@@ -372,6 +379,7 @@ export async function stockRoutes(app: FastifyInstance, opts: { db: DB }) {
         quantity: qtyText(qty(i.quantity)),
         stock: stock(i.material_id),
         short: pending && r.type === 'issue' && qty(i.quantity) > qty(stock(i.material_id)),
+        list: usage && listNote(usage, i),
       })),
       can: { confirm: pending && keeper, reject: pending && keeper, cancel: pending && r.created_by === auth.userId },
       logs,

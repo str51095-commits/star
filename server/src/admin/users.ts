@@ -39,7 +39,7 @@ const ACTION_LABELS: Record<string, string> = {
   cli_reset_password: '在服务器上重置密码',
 };
 
-const rolesSchema = z.array(z.enum(ROLES as [Role, ...Role[]], '角色不正确')).max(5, '角色不正确');
+const rolesSchema = z.array(z.enum(ROLES as [Role, ...Role[]], '角色不正确')).max(ROLES.length, '角色不正确');
 const reasonSchema = z.object({ reason: z.string().trim().max(200, '原因最多 200 个字').optional() });
 
 function idParam(req: FastifyRequest): number {

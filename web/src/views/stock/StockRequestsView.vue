@@ -10,7 +10,8 @@ import type { StockRequestRow } from '../../types';
 /** 领用单和退库单：员工看自己的，仓管等角色能看全部 */
 const route = useRoute();
 const router = useRouter();
-const canAll = hasRole('gm', 'buyer', 'finance', 'warehouse');
+const canAll = hasRole('gm', 'buyer', 'finance', 'warehouse', 'pm');
+const allName = hasRole('gm', 'buyer', 'finance', 'warehouse') ? '全部' : '我项目的';
 const scope = ref(canAll && route.query.scope === 'all' ? 'all' : 'mine');
 const status = ref(route.query.status === 'pending' ? 'pending' : '');
 const q = ref(String(route.query.q ?? ''));
@@ -31,7 +32,7 @@ watch(q, debounce(apply));
     </PageHeader>
     <van-tabs v-if="canAll" v-model:active="scope">
       <van-tab title="我的" name="mine" />
-      <van-tab title="全部" name="all" />
+      <van-tab :title="allName" name="all" />
     </van-tabs>
     <van-search v-model="q" placeholder="搜单号、物资、项目、领用人" shape="round" />
     <div class="chips">

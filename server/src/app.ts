@@ -11,7 +11,7 @@ import { authRoutes } from './auth/routes.js';
 import { loadAuth, SESSION_COOKIE } from './auth/session.js';
 import type { Config } from './config.js';
 import { contractRoutes } from './contracts/routes.js';
-import { readInChild, type ContractReader } from './contracts/run.js';
+import { readInChild, readListInChild, type ContractReader, type ListReader } from './contracts/run.js';
 import type { DB } from './db/index.js';
 import { attachmentRoutes } from './files/attachments.js';
 import { cosStorage, type FileStorage } from './files/storage.js';
@@ -42,9 +42,10 @@ export interface BuildOptions {
   storage?: FileStorage | null;
   /** 读合同的办法；测试时可以换掉 */
   readContract?: ContractReader;
+  readList?: ListReader;
 }
 
-export async function buildApp({ config, db, logger = false, storage = cosStorage(config.cos), readContract = readInChild }: BuildOptions): Promise<FastifyInstance> {
+export async function buildApp({ config, db, logger = false, storage = cosStorage(config.cos), readContract = readInChild, readList = readListInChild }: BuildOptions): Promise<FastifyInstance> {
   const box = new SecretBox(config.dataEncryptionKey);
   const app = Fastify({
     logger: logger ? { level: 'info' } : false,
@@ -114,7 +115,7 @@ export async function buildApp({ config, db, logger = false, storage = cosStorag
   await app.register(adminAlertRoutes, { prefix: '/api/admin/alerts', db });
   await app.register(materialRoutes, { prefix: '/api/materials', db });
   await app.register(supplierRoutes, { prefix: '/api/suppliers', db, storage, box });
-  await app.register(projectRoutes, { prefix: '/api/projects', db });
+  await app.register(projectRoutes, { prefix: '/api/projects', db, storage, read: readList });
   await app.register(orderRoutes, { prefix: '/api/orders', db, storage, box });
   await app.register(paymentRoutes, { prefix: '/api/orders', db, storage, box });
   await app.register(receivingRoutes, { prefix: '/api/orders', db, storage });

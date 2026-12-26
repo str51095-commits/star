@@ -17,6 +17,7 @@ export interface Piece {
 }
 export interface Page {
   width: number;
+  height?: number;
   /** 电子版的文字一定是正的；照片和扫描件会歪 */
   straight?: boolean;
   pieces: Piece[];
@@ -33,6 +34,19 @@ export interface ContractItem {
   matches: boolean | null;
   /** 合同上另外写的件数。组件按瓦计价时：quantity 是总瓦数，这里是多少块 */
   pieces: { quantity: string; unit: string } | null;
+  /** 材料清单里它上面的分组标题（一、主要设备）；合同不用 */
+  group?: string;
+}
+/** 项目材料清单里的一行 */
+export interface ListItem {
+  group: string;
+  name: string;
+  spec: string;
+  unit: string;
+  quantity: string;
+}
+export interface MaterialList {
+  items: ListItem[];
 }
 export interface Contract {
   supplier: { name: string; contact: string; phone: string };
@@ -248,7 +262,14 @@ const GROUP = /^[(（]?[一二三四五六七八九十]+[)）、.．]?\s*[^:：�
 const TOTAL_ROW = /^(合计|总计|共计|总金额|合同总|价税合计|大写|小写|人民币|金额大写|优惠后|折后|最终)|大写|合计金额/;
 const CLAUSE = /^(注[:：]|备注[:：]|说明[:：]|第?[一二三四五六七八九十]+[，,、.．条]|\d+[、.．]\s*[\u4e00-\u9fa5]{4,})/;
 
+/** 材料清单的分组标题常带一长串说明：三、支架和固定（彩钢瓦平铺，打孔固定） */
+const LIST_GROUP = /^[(（]?[一二三四五六七八九十]+[)）、.．]\s*[^:：。；]{1,40}$/;
+
 interface Section {
+  /** 材料清单：没有单价金额，分组标题要记下来 */
+  list?: boolean;
+  /** 读到哪个分组了，跨页时接着用 */
+  group?: string;
   head: Header;
   rows: Row[];
   totals: Array<Array<{ p: Piece; col: Col }>>;
@@ -258,10 +279,11 @@ interface Row {
   cells: Map<Col, Piece[]>;
   nameY: number | null;
   name: string;
+  group?: string;
 }
 
 /** 每一页：先找表头，再把下面的文字按列、按行放好 */
-function readTable(pages: Page[]): Array<{ items: ContractItem[]; total: string }> {
+function readTable(pages: Page[], list = false): Array<{ items: ContractItem[]; total: string }> {
   const sections: Section[] = [];
   let open: Section | null = null;
   for (const page of pages) {
@@ -279,7 +301,7 @@ function readTable(pages: Page[]): Array<{ items: ContractItem[]; total: string 
         open = null;
         break;
       }
-      const section: Section = { head, rows: [], totals: [] };
+      const section: Section = { head, rows: [], totals: [], ...(list && { list, group: open?.group }) };
       const below = rest.filter((p) => level(p) > head.y + head.h * 0.6);
       const r = readRows(head, below, section, !!page.straight);
       sections.push(section);
@@ -329,10 +351,11 @@ function readRows(head: Header, pieces: Piece[], into: Section, straight: boolea
   const numbers = (list: Piece[]) => list.filter((p) => isNumber(columnAt(head, p).key) && numberIn(p.text.replace(/[^\d.,]+$/, ''))).length;
 
   // 正文条款开始的地方，表格就结束了；表格里的分组标题（一、电缆部分）不算
+  const isGroup = (p: Piece) => (into.list ? LIST_GROUP : GROUP).test(compact(p));
   const clause = sorted.find((p) => {
     if (!CLAUSE.test(p.text)) return false;
-    if (!GROUP.test(compact(p))) return true;
-    const next = sorted.find((x) => level(x) > level(p) + p.h && numbers(beside(x)) >= 2);
+    if (!isGroup(p)) return true;
+    const next = sorted.find((x) => level(x) > level(p) + p.h && numbers(beside(x)) >= (into.list ? 1 : 2));
     return !next || level(next) - level(p) > p.h * 6;
   });
   let limit = clause ? level(clause) - clause.h * 0.6 : Infinity;
@@ -346,14 +369,20 @@ function readRows(head: Header, pieces: Piece[], into: Section, straight: boolea
   const endY = last ? level(last) + last.h * 0.7 : limit;
 
   const drop = new Set<Piece>(totals.flatMap(beside));
+  const groups: Array<{ y: number; text: string }> = [];
   for (const p of inside) {
     if (SUBTOTAL.test(compact(p))) beside(p).forEach((x) => drop.add(x));
-    else if (GROUP.test(compact(p)) && /[)）、.．]|^[一二三四五六七八九十]+$/.test(compact(p)) && !numbers(beside(p))) beside(p).forEach((x) => drop.add(x));
+    else if (isGroup(p) && /[)）、.．]|^[一二三四五六七八九十]+$/.test(compact(p)) && !numbers(beside(p))) {
+      beside(p).forEach((x) => drop.add(x));
+      groups.push({ y: level(p), text: compact(p).replace(/^[(（]?[一二三四五六七八九十]+[)）、.．]+/, '') });
+    }
     // 重复的表头
     else if (head.cols.some((c) => c.text === compact(p) && c.key !== 'other')) drop.add(p);
   }
   const cells = inside.filter((p) => !drop.has(p) && level(p) < endY);
-  const locate = locator(head, cells);
+  // 清单下面的页脚常常横跨好几列，分列时不看它，不然几列会混成一列
+  const lastRow = into.list ? Math.max(...cells.filter((p) => isNumber(columnAt(head, p).key) && numberIn(p.text)).map((p) => level(p) + p.h * 1.2)) : Infinity;
+  const locate = locator(head, cells.filter((p) => level(p) <= lastRow));
   for (const p of totals) into.totals.push(beside(p).map((x) => ({ p: x, col: locate(x) })));
   const body = cells.map((p) => ({ p, y: level(p), col: locate(p) }));
 
@@ -395,6 +424,10 @@ function readRows(head: Header, pieces: Piece[], into: Section, straight: boolea
     });
   }
   mergedNames(rows);
+  if (into.list) {
+    for (const r of rows) r.group = groups.findLast((g) => g.y < r.y)?.text ?? into.group;
+    into.group = groups.at(-1)?.text ?? into.group;
+  }
   into.rows.push(...rows);
   return { closed: !!(last || clause || again), rest: sorted.filter((p) => level(p) > endY) };
 }
@@ -565,7 +598,7 @@ function finish(s: Section): { items: ContractItem[]; totals: string[] } {
         if (score > top) [top, pick] = [score, { q, p, a }];
       }
   const text = (r: Row, cols: Col[]) => tidy(cols.flatMap((c) => r.cells.get(c) ?? []).map((p) => p.text).join(' '));
-  const items = s.rows.flatMap((r) => toItem(r, pick, of('quantity').filter((c) => c !== pick.q), text, of));
+  const items = s.rows.flatMap((r) => toItem(r, pick, of('quantity').filter((c) => c !== pick.q), text, of).map((i) => (s.list ? { ...i, group: r.group } : i)));
   const totals = s.totals.flatMap((row) => {
     const n = row.map(({ p, col }) => (col === pick.a ? numberIn(p.text.replace(/^.*?(小写|合计|总计|总价)[^\d¥￥]*/, ''), 2) : '')).filter(Boolean);
     return n.slice(-1);
@@ -799,4 +832,68 @@ export function parseContract(pages: Page[]): Contract {
     discount,
     expectedOn: real && on >= todayCN() ? on : null,
   };
+}
+
+// ---------- 项目材料清单 ----------
+
+/** 同时有"计算量"和"采购量"时用采购量：已经加了损耗和备用（D40） */
+const BUY = /^(采购|购买|订货|下单|备货|领用)(数?量|数)([(（].*[)）])?$/;
+const CALC = /^(计算|理论|净|设计|图纸|统计|实际|需求|需用|工程|用|损耗)(数?量|数)([(（].*[)）])?$/;
+
+/** 去掉最上面和最下面的页眉页脚、页码：一行里只有一两段字的才算，表格的行至少有名称、单位、数量 */
+function withoutMargins(page: Page): Piece[] {
+  const h = page.height;
+  if (!h) return page.pieces;
+  const inMargin = page.pieces.filter((p) => p.cy > h * 0.95 || p.cy < h * 0.05);
+  const drop = new Set(
+    inMargin.filter((p) => {
+      const line = page.pieces.filter((x) => Math.abs(x.cy - p.cy) < p.h * 0.7);
+      return line.length <= 2 || (line.length === 3 && !line.some((x) => numberIn(x.text)));
+    }),
+  );
+  return page.pieces.filter((p) => !drop.has(p));
+}
+
+/** 列很窄时表头折成两行（"采购／量"），接回来才认得是哪一列 */
+function joinQuantityHeads(pieces: Piece[]): Piece[] {
+  const used = new Set<Piece>();
+  const out = pieces.map((a) => {
+    if (a.text.length > 3) return a;
+    const b = pieces.find((p) => /^(数?量|数)([(（].*[)）])?$/.test(p.text) && p.cy - a.cy > a.h * 0.6 && p.cy - a.cy < a.h * 2 && Math.abs(p.cx - a.cx) < Math.max(a.w, p.w) * 0.5);
+    if (!b || !(BUY.test(a.text + b.text) || CALC.test(a.text + b.text))) return a;
+    used.add(b);
+    return { text: a.text + b.text, cx: (a.cx + b.cx) / 2, cy: (a.cy + b.cy) / 2, w: Math.max(a.w, b.w), h: a.h };
+  });
+  return out.filter((p) => !used.has(p));
+}
+
+/** 扫描件里 "二、" 和后面的 "电缆和接头" 常被认成两块，接起来才知道是分组标题 */
+function joinGroups(pieces: Piece[]): Piece[] {
+  const used = new Set<Piece>();
+  const out = pieces.map((a) => {
+    if (!/^[(（]?[一二三四五六七八九十]+[)）、.．]+$/.test(a.text.trim())) return a;
+    const right = (p: Piece) => p.cx - p.w / 2 - (a.cx + a.w / 2);
+    const b = pieces.find((p) => p !== a && Math.abs(p.cy - a.cy) < a.h * 0.5 && right(p) > -a.h * 0.5 && right(p) < a.h * 2.5);
+    if (!b) return a;
+    used.add(b);
+    const [x0, x1] = [a.cx - a.w / 2, b.cx + b.w / 2];
+    return { text: a.text.trim() + b.text, cx: (x0 + x1) / 2, cy: (a.cy + b.cy) / 2, w: x1 - x0, h: Math.max(a.h, b.h) };
+  });
+  return out.filter((p) => !used.has(p));
+}
+
+/** 清单和合同的表格读法一样，只是表头的叫法不同、没有价钱 */
+export function parseList(pages: Page[]): MaterialList {
+  const sheets = pages.map((p) => ({ ...p, pieces: joinGroups(joinQuantityHeads(withoutMargins(p))) }));
+  const heads = sheets.flatMap((p) => p.pieces.flatMap((x) => x.text.split(/\s+/)));
+  const buy = heads.some((t) => BUY.test(t));
+  const rename = (t: string) => {
+    if (BUY.test(t)) return '数量';
+    // 只有计算量这一列时，它就是数量
+    if (CALC.test(t)) return buy ? '备注' : '数量';
+    return /^(依据|怎么算的|计算式|计算过程|计算方法|来源)$/.test(t) ? '备注' : t;
+  };
+  const renamed = sheets.map((p) => ({ ...p, pieces: p.pieces.map((x) => ({ ...x, text: x.text.split(/(\s+)/).map(rename).join('') })) }));
+  const items = readTable(renamed, true).flatMap((t) => t.items);
+  return { items: items.slice(0, 300).map((i) => ({ group: i.group ?? '', name: i.name, spec: i.spec.replace(/(?<=[，、；。]) /g, ''), unit: i.pieces ? i.pieces.unit || i.unit : i.unit, quantity: i.pieces ? i.pieces.quantity : i.quantity })) };
 }

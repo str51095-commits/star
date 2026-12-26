@@ -7,7 +7,7 @@ import MaterialPicker from '../../components/MaterialPicker.vue';
 import ProjectPicker from '../../components/ProjectPicker.vue';
 import { api, ApiError, errorMessage } from '../../api';
 import { newKey } from '../../drafts';
-import { toScaled } from '../../money';
+import { comma, fromScaled, toScaled } from '../../money';
 import type { MaterialDetail, OrderForm, Project } from '../../types';
 
 /** 领用、退库：选项目、选物资、填数量，等仓管确认 */
@@ -22,6 +22,8 @@ interface Line {
   unit: string;
   stock: string;
   quantity: string;
+  /** 从项目清单勾选来的：清单要多少、领过多少（含等确认的） */
+  list?: { need: string; issued: string };
 }
 const project = ref<{ id: number; name: string } | null>(null);
 const lines = ref<Line[]>([]);
@@ -30,6 +32,11 @@ const remark = ref('');
 const clientKey = newKey();
 
 const projectOpen = ref(false);
+function pickProject(p: Project) {
+  // 换了项目，原来项目的清单数就不对了
+  if (p.id !== project.value?.id) for (const l of lines.value) delete l.list;
+  project.value = { id: p.id, name: p.name };
+}
 const materialOpen = ref(false);
 function add(m: { id: number; name: string; spec: string; stockUnit: string; stock?: string }, quantity = '') {
   lines.value.push({ id: m.id, name: m.name, spec: m.spec, unit: m.stockUnit, stock: m.stock ?? '0', quantity });
@@ -49,6 +56,7 @@ onMounted(async () => {
     const p = ps.items.find((x) => x.id === (want || form?.prefs?.project?.id) && !x.isStock);
     if (p) project.value = { id: p.id, name: p.name };
     if (m && !m.mergedInto) add(m.material, String(route.query.quantity ?? ''));
+    if (p && issue && Array.isArray(history.state?.lines)) lines.value = (history.state.lines as Line[]).map((l) => ({ ...l, quantity: '' }));
   } catch (err) {
     showToast(errorMessage(err));
   } finally {
@@ -56,6 +64,8 @@ onMounted(async () => {
   }
 });
 
+const left = (l: Line) => toScaled(l.list!.need, 3)! - toScaled(l.list!.issued, 3)!;
+const beyond = (l: Line) => (l.list ? (toScaled(l.quantity, 3) ?? 0n) - (left(l) > 0n ? left(l) : 0n) : 0n);
 const over = (l: Line) => issue && (toScaled(l.quantity, 3) ?? 0n) > toScaled(l.stock, 3)!;
 /** 提交前先看一遍，服务器还会再核对一次 */
 const problem = computed(() => {
@@ -127,6 +137,7 @@ async function submit() {
           <i>{{ l.unit }}</i>
         </label>
         <div :class="over(l) ? 'danger-text' : 'muted'">仓库还有 {{ l.stock }} {{ l.unit }}{{ over(l) ? '，不够领' : '' }}</div>
+        <div v-if="l.list" :class="beyond(l) > 0n ? 'danger-text' : 'muted'">清单要 {{ comma(l.list.need) }}，已领 {{ comma(l.list.issued) }}，{{ beyond(l) > 0n ? `这次会超出清单 ${comma(fromScaled(beyond(l), 3))} ${l.unit}` : left(l) > 0n ? `还差 ${comma(fromScaled(left(l), 3))} ${l.unit}` : '已经领够了' }}</div>
       </div>
       <div class="add"><van-button block round plain type="primary" icon="plus" @click="materialOpen = true">{{ lines.length ? '再加一种物资' : '选择物资' }}</van-button></div>
       <van-cell-group inset class="group">
@@ -135,7 +146,7 @@ async function submit() {
       <div class="hint">{{ issue ? '提交后去找仓管拿货，仓管点了确认才算出库。' : '把货带到仓库，仓管点清后确认入库。坏的、不能再用的不要退进来。' }}</div>
       <div class="bottom-bar"><van-button round type="primary" :loading="saving" @click="submit">提交{{ word }}</van-button></div>
     </template>
-    <ProjectPicker v-model:show="projectOpen" :current="project?.id ?? null" :ended="!issue" @pick="project = { id: $event.id, name: $event.name }" />
+    <ProjectPicker v-model:show="projectOpen" :current="project?.id ?? null" :ended="!issue" @pick="pickProject" />
     <MaterialPicker v-model:show="materialOpen" :mode="issue ? 'issue' : 'stock'" :frequent="[]" :used="lines.map((l) => l.id)" @pick="add($event)" />
   </div>
 </template>

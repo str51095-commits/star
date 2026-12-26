@@ -1,9 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { requireUser } from '../auth/guards.js';
 import type { DB } from '../db/index.js';
-import { trimDecimal } from '../lib/decimal.js';
 import { AppError, badRequest } from '../lib/errors.js';
-import { errMessage, materialKey, supplierKey } from '../lib/text.js';
+import { errMessage, supplierKey } from '../lib/text.js';
+import { findMaterial } from '../materials/service.js';
 import type { ContractReader } from './run.js';
 
 const MAX_FILE = 20 * 1024 * 1024;
@@ -31,28 +31,7 @@ export async function contractRoutes(app: FastifyInstance, opts: { db: DB; read:
     return {
       ...r,
       supplier: { ...r.supplier, match: supplier ?? null },
-      items: await Promise.all(r.items.map(async (i) => ({ ...i, match: await findMaterial(i.name, i.spec) }))),
+      items: await Promise.all(r.items.map(async (i) => ({ ...i, match: await findMaterial(db, i.name, i.spec) }))),
     };
   });
-
-  /** 名称和规格都一样才算同一种，别名也算；不像的不自动选，由人来选 */
-  async function findMaterial(name: string, spec: string) {
-    const cols = ['m.id', 'm.name', 'm.spec', 'm.status', 'm.merged_into', 'm.price_unit', 'm.stock_unit', 'm.units_per_stock'] as const;
-    let m = await db.selectFrom('materials as m').select(cols).where('m.name_key', '=', materialKey(name)).where('m.spec_key', '=', materialKey(spec)).executeTakeFirst();
-    if (!m) {
-      const byAlias = await db
-        .selectFrom('material_aliases as a')
-        .innerJoin('materials as m', 'm.id', 'a.material_id')
-        .select(cols)
-        .where('a.removed_at', 'is', null)
-        .where('a.alias_key', 'in', [materialKey(`${name} ${spec}`), materialKey(name)])
-        .where('m.spec_key', '=', materialKey(spec))
-        .limit(2)
-        .execute();
-      if (byAlias.length === 1) m = byAlias[0];
-    }
-    if (m?.status === 'merged' && m.merged_into) m = await db.selectFrom('materials as m').select(cols).where('m.id', '=', m.merged_into).executeTakeFirst();
-    if (!m || m.status !== 'active') return null;
-    return { id: m.id, name: m.name, spec: m.spec, priceUnit: m.price_unit, stockUnit: m.stock_unit, unitsPerStock: trimDecimal(m.units_per_stock) };
-  }
 }

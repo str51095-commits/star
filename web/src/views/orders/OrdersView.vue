@@ -13,7 +13,9 @@ import type { OrderRow } from '../../types';
 
 const route = useRoute();
 const router = useRouter();
-const canAll = hasRole('gm', 'buyer', 'finance', 'admin', 'warehouse');
+const canAll = hasRole('gm', 'buyer', 'finance', 'admin', 'warehouse', 'pm');
+// 项目经理的"全部"只有自己项目的
+const allName = hasRole('gm', 'buyer', 'finance', 'warehouse') ? '全部单据' : '我项目的单据';
 const FILTERS = [
   { label: '全部', value: '' },
   { label: '没提交的', value: 'draft,to_fill,rejected,revising' },
@@ -36,7 +38,7 @@ function apply() {
 }
 watch([scope, status], apply);
 watch(q, debounce(apply));
-const title = computed(() => (scope.value === 'all' ? '全部单据' : '我的单据'));
+const title = computed(() => (scope.value === 'all' ? allName : '我的单据'));
 
 function open(o: OrderRow) {
   void router.push(o.orderNo ? `/o/${o.orderNo}` : `/orders/${o.id}/edit`);
@@ -63,7 +65,7 @@ async function copy(o: OrderRow) {
     </PageHeader>
     <van-tabs v-if="canAll" v-model:active="scope">
       <van-tab title="我的单据" name="mine" />
-      <van-tab title="全部单据" name="all" />
+      <van-tab :title="allName" name="all" />
     </van-tabs>
     <van-search v-model="q" placeholder="搜单号、物资、项目、供应商、提交人" shape="round" />
     <div class="chips">

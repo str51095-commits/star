@@ -6,6 +6,7 @@ import PageHeader from '../../components/PageHeader.vue';
 import ReasonDialog from '../../components/ReasonDialog.vue';
 import { api, ApiError, errorMessage } from '../../api';
 import { fmtTime, requestTag } from '../../format';
+import { comma } from '../../money';
 import type { StockRequestDetail } from '../../types';
 
 const route = useRoute();
@@ -44,7 +45,7 @@ async function confirm() {
   try {
     await showConfirmDialog({
       title: issue.value ? '货已经交给对方了？' : '货已经收进仓库了？',
-      message: `${d.value!.items.map((i) => `${[i.name, i.spec].filter(Boolean).join(' ')}：${i.quantity} ${i.unit}`).join('\n')}\n\n确认后库存马上${issue.value ? '减少' : '增加'}。`,
+      message: `${d.value!.items.map((i) => `${[i.name, i.spec].filter(Boolean).join(' ')}：${i.quantity} ${i.unit}${i.list?.over ? `（超出清单 ${i.list.over}）` : i.list && !i.list.inList ? '（不在清单里）' : ''}`).join('\n')}\n\n确认后库存马上${issue.value ? '减少' : '增加'}。`,
       messageAlign: 'left',
       confirmButtonText: issue.value ? '确认出库' : '确认入库',
     });
@@ -104,6 +105,9 @@ async function cancel() {
           <template #value>
             <div class="qty">{{ i.quantity }} <small>{{ i.unit }}</small></div>
             <div v-if="d.status === 'pending'" class="small" :class="{ 'danger-text': i.short }">仓库还有 {{ i.stock }}{{ i.short ? '，不够' : '' }}</div>
+            <div v-if="i.list?.over" class="small danger-text">超出清单 {{ comma(i.list.over) }} {{ i.unit }}</div>
+            <div v-else-if="i.list && !i.list.inList" class="small danger-text">不在清单里</div>
+            <div v-if="i.list?.inList" class="small">清单 {{ comma(i.list.need!) }}，已领 {{ comma(i.list.issued!) }}</div>
           </template>
         </van-cell>
       </van-cell-group>

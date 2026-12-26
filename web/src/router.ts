@@ -73,7 +73,9 @@ const router = createRouter({
     { path: '/unreceived', component: () => import('./views/orders/UnreceivedView.vue'), meta: { title: '已付款未到货', roles: ['gm', 'buyer', 'finance'] } },
     { path: '/o/:no', component: () => import('./views/orders/OrderDetailView.vue'), meta: { title: '采购单' } },
     { path: '/approvals', component: () => import('./views/orders/ApprovalsView.vue'), meta: { title: '待审批', roles: ['gm'] } },
-    { path: '/projects', component: () => import('./views/ProjectsView.vue'), meta: { title: '项目管理', roles: ['gm', 'buyer', 'admin'] } },
+    { path: '/projects', component: () => import('./views/projects/ProjectsView.vue'), meta: { title: '项目', roles: ['gm', 'buyer', 'finance', 'warehouse', 'pm'] } },
+    { path: '/projects/:id(\\d+)', component: () => import('./views/projects/ProjectView.vue'), meta: { title: '项目', roles: ['gm', 'buyer', 'finance', 'warehouse', 'pm'] } },
+    { path: '/projects/:id(\\d+)/list', component: () => import('./views/projects/ProjectListEditView.vue'), meta: { title: '用料清单', roles: ['gm', 'pm'] } },
     {
       path: '/admin/users',
       component: () => import('./views/admin/UsersView.vue'),

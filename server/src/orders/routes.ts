@@ -457,7 +457,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
       .innerJoin('projects as p', 'p.id', 'o.project_id')
       .innerJoin('suppliers as s', 's.id', 'o.supplier_id')
       .innerJoin('users as u', 'u.id', 'o.created_by')
-      .select(['o.id', 'o.order_no', 'o.version', 'o.summary', 'o.total', 'o.urgent', 'o.submitted_at', 'o.created_by', 'o.submitted_by', 'o.status'])
+      .select(['o.id', 'o.order_no', 'o.version', 'o.summary', 'o.total', 'o.urgent', 'o.submitted_at', 'o.created_by', 'o.submitted_by', 'o.status', 'o.project_id'])
       .select(['p.name as project', 's.name as supplier', 's.status as supplier_status', 'u.name as creator'])
       .where('o.status', '=', 'pending')
       .orderBy('o.urgent', 'desc')
@@ -673,13 +673,15 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
   app.get('/', async (req) => {
     const auth = requireUser(req);
     const { q, limit, offset } = pageQuery(req);
-    const query = req.query as { scope?: string; status?: string };
+    const query = req.query as { scope?: string; status?: string; project?: string };
+    const projectId = Number(query.project) || 0;
     const statuses = String(query.status ?? '')
       .split(',')
       .filter((s): s is OrderStatus => s in ORDER_STATUS_LABELS);
     const all = query.scope === 'all';
     const seeAll = canViewAll(auth);
-    if (all && !seeAll && !hasRole(auth, 'warehouse')) throw forbidden();
+    const keeper = hasRole(auth, 'warehouse');
+    if (all && !seeAll && !keeper && !hasRole(auth, 'pm')) throw forbidden();
     const words = cleanText(q)
       .split(' ')
       .filter(Boolean)
@@ -694,9 +696,17 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
       .where((eb) =>
         eb.and([
           ...(all
-            ? [seeAll ? eb('o.status', '!=', 'draft') : eb('o.status', 'in', WAREHOUSE_STATUSES)]
+            ? [
+                seeAll
+                  ? eb('o.status', '!=', 'draft')
+                  : eb.or([
+                      ...(keeper ? [eb('o.status', 'in', WAREHOUSE_STATUSES)] : []),
+                      ...(auth.managed.length ? [eb.and([eb('o.status', '!=', 'draft'), eb('o.project_id', 'in', auth.managed)])] : []),
+                    ]),
+              ]
             : [eb.or([eb('o.created_by', '=', auth.userId), eb.and([eb('o.submitted_by', '=', auth.userId), eb('o.status', '!=', 'draft')])])]),
           ...(statuses.length ? [eb('o.status', 'in', statuses)] : []),
+          ...(projectId ? [eb('o.project_id', '=', projectId)] : []),
           ...words.map((w) =>
             eb.or([
               eb('o.order_no', 'like', w.raw),
@@ -710,7 +720,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
       );
     const total = await base.select(sql<number>`count(*)`.as('n')).executeTakeFirstOrThrow();
     const rows = await base
-      .select(['o.id', 'o.order_no', 'o.status', 'o.summary', 'o.total', 'o.urgent', 'o.submitted_at', 'o.updated_at', 'o.created_by', 'o.submitted_by', 'o.expected_on'])
+      .select(['o.id', 'o.order_no', 'o.status', 'o.summary', 'o.total', 'o.urgent', 'o.submitted_at', 'o.updated_at', 'o.created_by', 'o.submitted_by', 'o.project_id', 'o.expected_on'])
       .select([isAwaiting.as('awaiting'), hasOpenException.as('exception')])
       .select(['p.name as project', 's.name as supplier', 'u.name as creator'])
       .orderBy(sql`coalesce(o.submitted_at, o.created_at)`, 'desc')
@@ -720,7 +730,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
       .execute();
     return {
       total: Number(total.n),
-      canAll: seeAll || hasRole(auth, 'warehouse'),
+      canAll: seeAll || keeper || hasRole(auth, 'pm'),
       items: rows.map((o) => ({
         id: o.id,
         orderNo: o.order_no,

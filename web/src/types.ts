@@ -1,4 +1,4 @@
-export type Role = 'gm' | 'buyer' | 'finance' | 'warehouse' | 'admin';
+export type Role = 'gm' | 'buyer' | 'finance' | 'warehouse' | 'admin' | 'pm';
 
 export interface Me {
   id: number;
@@ -154,7 +154,7 @@ export interface StockRequestDetail extends Omit<StockRequestRow, 'lines'> {
   handledAt: string | null;
   rejectReason: string | null;
   stockDocNo: string | null;
-  items: Array<{ id: number; materialId: number; name: string; spec: string; unit: string; quantity: string; stock: string; short: boolean }>;
+  items: Array<{ id: number; materialId: number; name: string; spec: string; unit: string; quantity: string; stock: string; short: boolean; list: { inList: boolean; need: string | null; issued: string | null; over: string | null } | null }>;
   can: Record<'confirm' | 'reject' | 'cancel', boolean>;
   logs: StockLog[];
 }
@@ -343,6 +343,44 @@ export interface Project {
   isStock: boolean;
   createdAt: string;
   endedAt: string | null;
+  /** 项目经理 */
+  manager: string | null;
+  hasList: boolean;
+}
+export interface ListItem {
+  seq: number;
+  group: string;
+  materialId: number;
+  /** 清单上的写法 */
+  name: string;
+  spec: string;
+  /** 物资库里的写法 */
+  materialName: string;
+  unit: string;
+  quantity: string;
+  issued: string;
+  /** 提交了、仓管还没确认的 */
+  pending: string;
+  stock: string;
+  over: string | null;
+  state: 'none' | 'partial' | 'done' | 'over';
+}
+export interface ProjectDetail {
+  project: { id: number; name: string; status: 'active' | 'ended'; isStock: boolean; managerId: number | null; manager: string | null };
+  list: { version: number; by: string; at: string; items: ListItem[] } | null;
+  /** 清单上没有、但领过的 */
+  extra: Array<{ materialId: number; name: string; spec: string; unit: string; issued: string }>;
+  files: Array<OrderFile & { at: string }>;
+  /** 只有总经理、管理员和财务有 */
+  spending: { orders: number; approved: string; paid: string; expenses: string; total: string } | null;
+  managers: Array<{ id: number; name: string }> | null;
+  logs: Array<{ id: number; label: string; note: string; operator: string | null; at: string }>;
+  can: Record<'editList' | 'assign' | 'issue', boolean>;
+}
+export interface ListReadResult {
+  source: 'text' | 'ocr';
+  truncated: boolean;
+  items: Array<{ group: string; name: string; spec: string; unit: string; quantity: string; match: { id: number; name: string; spec: string; stockUnit: string } | null }>;
 }
 
 export type OrderStatus = 'draft' | 'to_fill' | 'pending' | 'rejected' | 'to_pay' | 'revising' | 'to_receive' | 'partial' | 'to_invoice' | 'done' | 'voided';

@@ -10,6 +10,7 @@ import { canView } from '../orders/service.js';
 import { canSeeAccount, RECEIPT_FILE } from '../payments/service.js';
 import { canViewExpense, EXPENSE_FILE, EXPENSE_RECEIPT } from '../expenses/service.js';
 import { canSeeInvoice, INVOICE_FILE, PHOTO_FILE, REFUND_FILE } from '../receiving/service.js';
+import { canViewProject, LIST_FILE } from '../projects/list.js';
 import type { FileStorage } from './storage.js';
 
 export const MAX_FILE = 20 * 1024 * 1024;
@@ -81,13 +82,14 @@ export async function attachmentRoutes(app: FastifyInstance, opts: { db: DB; sto
       const e = await db.selectFrom('expenses').select('created_by').where('id', '=', a.owner_id).executeTakeFirst();
       return !!e && canViewExpense(auth, e);
     }
+    if (a.owner_type === LIST_FILE) return canViewProject(auth, a.owner_id);
     let orderId = a.owner_id;
     if (a.owner_type === PHOTO_FILE) orderId = (await db.selectFrom('deliveries').select('order_id').where('id', '=', a.owner_id).executeTakeFirstOrThrow()).order_id;
     else if (a.owner_type !== 'order_contract' && a.owner_type !== INVOICE_FILE) return false;
     // 合同、到货照片：能看这张单的人就能看；发票上有供应商账号，仓管不能看
     const o = await db
       .selectFrom('purchase_orders')
-      .select(['status', 'created_by', 'submitted_by'])
+      .select(['status', 'created_by', 'submitted_by', 'project_id'])
       .where('id', '=', orderId)
       .where('deleted_at', 'is', null)
       .executeTakeFirst();

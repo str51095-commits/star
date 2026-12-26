@@ -42,6 +42,7 @@ export interface OrderHead {
   status: OrderStatus;
   created_by: number;
   submitted_by: number | null;
+  project_id: number | null;
 }
 
 export function canViewAll(auth: AuthInfo): boolean {
@@ -52,6 +53,8 @@ export function canView(auth: AuthInfo, o: OrderHead): boolean {
   if (o.created_by === auth.userId) return true;
   if (o.status === 'draft') return false;
   if (o.submitted_by === auth.userId || canViewAll(auth)) return true;
+  // 项目经理：自己项目的单（D36、D42）
+  if (o.project_id !== null && auth.managed.includes(o.project_id)) return true;
   return hasRole(auth, 'warehouse') && WAREHOUSE_STATUSES.includes(o.status);
 }
 

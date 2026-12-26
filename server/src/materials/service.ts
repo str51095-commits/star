@@ -1,6 +1,6 @@
 import type { Kysely, Transaction } from 'kysely';
 import type { Database } from '../db/schema.js';
-import { divRound, fromScaled, toScaled } from '../lib/decimal.js';
+import { divRound, fromScaled, toScaled, trimDecimal } from '../lib/decimal.js';
 import { initials, materialKey, searchText } from '../lib/text.js';
 
 export type Conn = Kysely<Database> | Transaction<Database>;
@@ -102,4 +102,25 @@ export function priceStats(points: PricePoint[]) {
     min: fromScaled(min, 6, 2),
     avg: fromScaled(avg, 6, 2),
   };
+}
+
+/** 名称和规格都一样才算同一种，别名也算；不像的不自动选，由人来选 */
+export async function findMaterial(db: Conn, name: string, spec: string) {
+  const cols = ['m.id', 'm.name', 'm.spec', 'm.status', 'm.merged_into', 'm.price_unit', 'm.stock_unit', 'm.units_per_stock'] as const;
+  let m = await db.selectFrom('materials as m').select(cols).where('m.name_key', '=', materialKey(name)).where('m.spec_key', '=', materialKey(spec)).executeTakeFirst();
+  if (!m) {
+    const byAlias = await db
+      .selectFrom('material_aliases as a')
+      .innerJoin('materials as m', 'm.id', 'a.material_id')
+      .select(cols)
+      .where('a.removed_at', 'is', null)
+      .where('a.alias_key', 'in', [materialKey(`${name} ${spec}`), materialKey(name)])
+      .where('m.spec_key', '=', materialKey(spec))
+      .limit(2)
+      .execute();
+    if (byAlias.length === 1) m = byAlias[0];
+  }
+  if (m?.status === 'merged' && m.merged_into) m = await db.selectFrom('materials as m').select(cols).where('m.id', '=', m.merged_into).executeTakeFirst();
+  if (!m || m.status !== 'active') return null;
+  return { id: m.id, name: m.name, spec: m.spec, priceUnit: m.price_unit, stockUnit: m.stock_unit, unitsPerStock: trimDecimal(m.units_per_stock) };
 }

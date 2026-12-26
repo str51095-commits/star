@@ -86,6 +86,18 @@ async function stockUnitInUse(trx: Transaction<Database>, id: number, next: stri
     .limit(1)
     .executeTakeFirst();
   if (r) return `${r.doc_no} 还在等仓管确认，用的是现在的库存单位，等确认了再改`;
+  const l = await trx
+    .selectFrom('project_list_items as i')
+    .innerJoin('project_lists as l', 'l.id', 'i.list_id')
+    .innerJoin('projects as p', 'p.id', 'l.project_id')
+    .select('p.name')
+    .where('i.material_id', '=', id)
+    .where('i.stock_unit', '!=', next)
+    .where('l.replaced_at', 'is', null)
+    .where('p.status', '=', 'active')
+    .limit(1)
+    .executeTakeFirst();
+  if (l) return `项目"${l.name}"的用料清单里有这种物资，用的是现在的库存单位，改了就对不上了`;
   const t = await inOpenStocktake(trx, id);
   return t ? `盘点单 ${t.doc_no} 里正在盘这种物资，等盘点完成再改库存单位` : null;
 }

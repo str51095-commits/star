@@ -16,6 +16,7 @@ import * as m0008 from './migrations/0008_receiving.js';
 import * as m0009 from './migrations/0009_stock.js';
 import * as m0010 from './migrations/0010_reserved.js';
 import * as m0011 from './migrations/0011_expenses.js';
+import * as m0012 from './migrations/0012_project_lists.js';
 
 const MIGRATIONS: Record<string, Migration> = {
   '0001_login_permissions': m0001,
@@ -29,10 +30,11 @@ const MIGRATIONS: Record<string, Migration> = {
   '0009_stock': m0009,
   '0010_reserved': m0010,
   '0011_expenses': m0011,
+  '0012_project_lists': m0012,
 };
 
 /** 只能新增、不能修改的表 */
-const APPEND_ONLY_TABLES = new Set(['operation_logs', 'order_approvals', 'delivery_items', 'supplier_ratings', 'stock_docs', 'stock_doc_items', 'stock_ledger']);
+const APPEND_ONLY_TABLES = new Set(['operation_logs', 'order_approvals', 'delivery_items', 'supplier_ratings', 'stock_docs', 'stock_doc_items', 'stock_ledger', 'project_list_items']);
 /** 程序只需要读的表 */
 const READ_ONLY_TABLES = new Set(['kysely_migration', 'kysely_migration_lock']);
 
