@@ -47,7 +47,7 @@ const listSchema = z.object({
     .max(300, '一份清单最多 300 种材料'),
 });
 
-const LOGS: Record<string, string> = { create: '新增项目', end: '标记已结束', reopen: '恢复为进行中', set_manager: '指定项目经理', save_list: '保存用料清单', add_list_file: '上传清单原件' };
+const LOGS: Record<string, string> = { create: '新增项目', rename: '改名', end: '标记已结束', reopen: '恢复为进行中', set_manager: '指定项目经理', save_list: '保存用料清单', add_list_file: '上传清单原件' };
 
 /** 清单里的新材料放进物资库时归到哪一类，不确定的放"其他" */
 function categoryOf(name: string): string {
@@ -66,6 +66,13 @@ function unitsOf(category: string, unit: string, spec: string) {
   if (category === '组件' && unit === '块' && watts.size === 1) return { priceUnit: 'W', stockUnit: unit, unitsPerStock: [...watts][0]! };
   return { priceUnit: unit, stockUnit: unit, unitsPerStock: '1' };
 }
+
+const nameSchema = z.object({
+  name: z
+    .string('请填写项目名称')
+    .transform(cleanText)
+    .pipe(z.string().min(1, '请填写项目名称').max(100, '项目名称最多 100 个字')),
+});
 
 export async function projectRoutes(app: FastifyInstance, opts: { db: DB; storage: FileStorage | null; read: ListReader }) {
   const { db, storage, read } = opts;
@@ -92,15 +99,7 @@ export async function projectRoutes(app: FastifyInstance, opts: { db: DB; storag
 
   app.post('/', async (req) => {
     const auth = requireRole(req, ...MANAGERS);
-    const { name } = parse(
-      z.object({
-        name: z
-          .string('请填写项目名称')
-          .transform(cleanText)
-          .pipe(z.string().min(1, '请填写项目名称').max(100, '项目名称最多 100 个字')),
-      }),
-      req.body,
-    );
+    const { name } = parse(nameSchema, req.body);
     try {
       const id = await db.transaction().execute(async (trx) => {
         const r = await trx.insertInto('projects').values({ name, name_key: supplierKey(name), created_by: auth.userId }).executeTakeFirstOrThrow();
@@ -112,6 +111,27 @@ export async function projectRoutes(app: FastifyInstance, opts: { db: DB; storag
       if (isDuplicate(err)) throw conflict('已经有同名的项目了（可能标了"已结束"）');
       throw err;
     }
+  });
+
+  /** 改名：单据按编号认项目，以前的单据上也跟着显示新名字，旧名字留在操作记录里 */
+  app.post('/:id/name', async (req) => {
+    const auth = requireRole(req, ...MANAGERS);
+    const id = idParam(req);
+    const { name } = parse(nameSchema, req.body);
+    try {
+      await db.transaction().execute(async (trx) => {
+        const p = await trx.selectFrom('projects').select(['name', 'is_stock']).where('id', '=', id).forUpdate().executeTakeFirst();
+        if (!p) throw notFound('找不到这个项目');
+        if (p.is_stock) throw badRequest('"仓库备货"是固定项目，不能改名');
+        if (p.name === name) return;
+        await trx.updateTable('projects').set({ name, name_key: supplierKey(name) }).where('id', '=', id).execute();
+        await writeLog(trx, { targetType: 'project', targetId: id, action: 'rename', operatorId: auth.userId, detail: { from: p.name, to: name }, ip: req.ip });
+      });
+    } catch (err) {
+      if (isDuplicate(err)) throw conflict('已经有同名的项目了（可能标了"已结束"）');
+      throw err;
+    }
+    return { ok: true };
   });
 
   for (const [path, to] of [
@@ -170,6 +190,7 @@ export async function projectRoutes(app: FastifyInstance, opts: { db: DB; storag
 
   function noteOf(action: string, d: Record<string, unknown> | null): string {
     if (!d) return '';
+    if (action === 'rename') return `${d.from} → ${d.to}`;
     if (action === 'set_manager') return String(d.name ?? '不指定');
     if (action !== 'save_list') return '';
     const parts = [

@@ -116,7 +116,30 @@ async function setManager(a: { value?: number | null }) {
     showToast({ message: errorMessage(err), duration: 3000 });
   }
 }
-const canEnd = hasRole('gm', 'buyer', 'admin');
+/** 改名、标记结束：和能新增项目的是同一批人 */
+const canManage = hasRole('gm', 'buyer', 'admin');
+const renameOpen = ref(false);
+const newName = ref('');
+function openRename() {
+  newName.value = d.value!.project.name;
+  renameOpen.value = true;
+}
+async function beforeRename(action: string) {
+  if (action !== 'confirm') return true;
+  if (!newName.value.trim()) {
+    showToast('请填写项目名称');
+    return false;
+  }
+  try {
+    await api.post(`/projects/${id}/name`, { name: newName.value });
+  } catch (err) {
+    showToast({ message: errorMessage(err), duration: 3000 });
+    return false;
+  }
+  showToast({ message: '已改名', type: 'success' });
+  await load();
+  return true;
+}
 async function toggleEnd() {
   const p = d.value!.project;
   const ending = p.status === 'active';
@@ -147,6 +170,7 @@ async function toggleEnd() {
         <div class="line">
           <div class="title">{{ d.project.name }}</div>
           <van-tag v-if="d.project.status === 'ended'" size="large">已结束</van-tag>
+          <button v-if="canManage && !d.project.isStock" type="button" class="nav-link plain rename" @click="openRename">改名</button>
         </div>
         <div class="line mgr">
           <span>项目经理：<b>{{ d.project.manager ?? '还没指定' }}</b></span>
@@ -231,7 +255,7 @@ async function toggleEnd() {
           <van-cell v-for="l in d.logs" :key="l.id" :title="`${l.operator ?? '系统'} ${l.label}${l.note ? `：${l.note}` : ''}`" :label="fmtTime(l.at)" />
           <van-cell v-if="!d.logs.length" title="没有" />
         </van-cell-group>
-        <div v-if="canEnd && !d.project.isStock" class="actions"><van-button block round plain @click="toggleEnd">{{ d.project.status === 'active' ? '标记已结束' : '恢复为进行中' }}</van-button></div>
+        <div v-if="canManage && !d.project.isStock" class="actions"><van-button block round plain @click="toggleEnd">{{ d.project.status === 'active' ? '标记已结束' : '恢复为进行中' }}</van-button></div>
       </template>
 
       <template v-else-if="tab === 'issue'">
@@ -273,6 +297,10 @@ async function toggleEnd() {
         <van-button round type="primary" @click="goIssue">领用选中的 {{ picked.size }} 种</van-button>
       </div>
     </template>
+    <van-dialog v-model:show="renameOpen" title="改项目名称" show-cancel-button confirm-button-text="保存" :before-close="beforeRename">
+      <van-field v-model="newName" type="textarea" rows="1" autosize maxlength="100" placeholder="项目名称" aria-label="项目名称" />
+      <div class="hint">以前的单据也会跟着显示新名字，旧名字留在操作记录里。</div>
+    </van-dialog>
     <van-action-sheet v-model:show="managerOpen" :actions="managerActions" title="选择项目经理" cancel-text="取消" close-on-click-action @select="setManager" />
   </div>
 </template>
@@ -291,6 +319,13 @@ async function toggleEnd() {
   font-size: 20px;
   font-weight: 600;
   word-break: break-all;
+}
+.title {
+  flex: 1;
+}
+.rename {
+  flex: none;
+  font-size: 15px;
 }
 .mgr {
   align-items: center;

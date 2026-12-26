@@ -27,13 +27,12 @@ const loginSchema = z.object({
   password: z.string('请填写密码').min(1, '请填写密码'),
 });
 
+/** 注册和管理员改姓名用同一条规则 */
+export const personName = z.string('请填写姓名').trim().min(1, '请填写姓名').max(20, '姓名最多 20 个字');
+
 const registerSchema = z.object({
   code: z.string('邀请码无效').min(1, '邀请码无效').max(64, '邀请码无效'),
-  name: z
-    .string('请填写姓名')
-    .trim()
-    .min(1, '请填写姓名')
-    .max(20, '姓名最多 20 个字'),
+  name: personName,
   phone: z.string('请填写手机号').min(1, '请填写手机号'),
   password: z.string('请设置密码'),
 });

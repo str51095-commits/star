@@ -286,6 +286,27 @@ describe('角色和管理员保护', () => {
     expect(bad.json().error).toBe('角色不正确');
   });
 
+  it('改员工姓名：只有总经理和管理员能改，手机号和登录不受影响，旧名字留在记录里', async () => {
+    const uid = await createUser(ctx.db, { name: '写错的名字', phone: '13900000031', roles: ['buyer'] });
+    await createUser(ctx.db, { phone: '13900000032', roles: ['gm'] });
+    const [admin, gm, him] = [1, 2, 3].map(() => new Client(ctx.app, '10.0.0.8')) as [Client, Client, Client];
+    await admin.login('13800000001');
+    await gm.login('13900000032');
+    await him.login('13900000031');
+    const url = `/api/admin/users/${uid}/name`;
+    expect((await him.put(url, { name: '自己改' })).statusCode).toBe(403);
+    expect((await admin.put(url, { name: '  ' })).json().error).toBe('请填写姓名');
+    expect((await admin.put(url, { name: '长'.repeat(21) })).statusCode).toBe(400);
+    expect((await admin.put('/api/admin/users/999999/name', { name: '没有' })).statusCode).toBe(404);
+    expect((await admin.put(url, { name: ' 王小明 ' })).statusCode).toBe(200);
+    expect((await admin.put(url, { name: '王小明' })).statusCode).toBe(200);
+    expect((await gm.put(url, { name: '王晓明' })).statusCode).toBe(200);
+    // 不用重新登录，马上显示新名字
+    expect((await him.get('/api/auth/me')).json().user).toMatchObject({ name: '王晓明', phone: '13900000031' });
+    const logs = (await admin.get(`/api/admin/users/${uid}`)).json().logs.filter((l: any) => l.action === 'rename');
+    expect(logs.map((l: any) => [l.actionLabel, l.detail.from, l.detail.to])).toEqual([['修改姓名', '王小明', '王晓明'], ['修改姓名', '写错的名字', '王小明']]);
+  });
+
   it('不能停用自己，不能去掉最后一个管理员', async () => {
     const admin = new Client(ctx.app);
     await admin.login('13800000001');

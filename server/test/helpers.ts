@@ -90,7 +90,8 @@ export async function createUser(
 /** 简单的浏览器：记住 Cookie，自动带上防跨站请求头 */
 export class Client {
   cookie = '';
-  constructor(private app: FastifyInstance) {}
+  /** ip：登录次数按地址限制，登录多的测试换一个地址 */
+  constructor(private app: FastifyInstance, private ip = '127.0.0.1') {}
 
   private store(res: LightMyRequestResponse) {
     const set = res.headers['set-cookie'];
@@ -103,7 +104,7 @@ export class Client {
   }
 
   async get(url: string) {
-    const res = await this.app.inject({ method: 'GET', url, headers: this.cookie ? { cookie: this.cookie } : {} });
+    const res = await this.app.inject({ method: 'GET', url, remoteAddress: this.ip, headers: this.cookie ? { cookie: this.cookie } : {} });
     this.store(res);
     return res;
   }
@@ -112,6 +113,7 @@ export class Client {
     const res = await this.app.inject({
       method,
       url,
+      remoteAddress: this.ip,
       payload: body as object,
       headers: { 'x-requested-with': 'xh', ...(this.cookie ? { cookie: this.cookie } : {}), ...headers },
     });

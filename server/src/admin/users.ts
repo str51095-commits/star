@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { sql, type Transaction } from 'kysely';
 import { z } from 'zod';
 import { requireRole } from '../auth/guards.js';
+import { personName } from '../auth/routes.js';
 import { activeRoles, revokeUserSessions } from '../auth/session.js';
 import type { DB } from '../db/index.js';
 import { enqueueTest } from '../notify/messages.js';
@@ -24,6 +25,7 @@ const ACTION_LABELS: Record<string, string> = {
   register: '扫码注册',
   approve: '审核通过',
   reject: '拒绝注册',
+  rename: '修改姓名',
   set_roles: '修改角色',
   disable: '停用',
   enable: '恢复使用',
@@ -259,6 +261,21 @@ export async function adminUserRoutes(app: FastifyInstance, opts: { db: DB }) {
         detail: body.reason ? { reason: body.reason } : null,
         ip: req.ip,
       });
+    });
+    return { ok: true };
+  });
+
+  /** 改姓名：单据按编号认人，以前的单据也跟着显示新名字，旧名字留在操作记录里 */
+  app.put('/:id/name', async (req) => {
+    const admin = requireRole(req, 'admin');
+    const id = idParam(req);
+    const { name } = parse(z.object({ name: personName }), req.body);
+    await db.transaction().execute(async (trx) => {
+      const u = await trx.selectFrom('users').select('name').where('id', '=', id).forUpdate().executeTakeFirst();
+      if (!u) throw notFound('找不到这位员工');
+      if (u.name === name) return;
+      await trx.updateTable('users').set({ name }).where('id', '=', id).execute();
+      await writeLog(trx, { targetType: 'user', targetId: id, action: 'rename', operatorId: admin.userId, detail: { from: u.name, to: name }, ip: req.ip });
     });
     return { ok: true };
   });

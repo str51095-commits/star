@@ -142,6 +142,30 @@ describe('指定项目经理', () => {
   });
 });
 
+describe('项目改名', () => {
+  it('总经理、采购员、管理员能改；单据跟着显示新名字，旧名字留在记录里；不能重名', async () => {
+    const id = (await gm.post('/api/projects', { name: '写错的名字' })).json().id;
+    await gm.post(`/api/projects/${id}/manager`, { userId: pmId });
+    const rename = (c: Client, name: string, to = id) => c.post(`/api/projects/${to}/name`, { name });
+    for (const c of [pm, finance, keeper, staff]) expect((await rename(c, '乱改')).statusCode).toBe(403);
+    expect((await rename(buyer, '  ')).statusCode).toBe(400);
+    const taken = (await gm.get('/api/projects?all=1')).json().items.find((p: any) => p.id === A).name;
+    expect((await rename(gm, taken)).statusCode).toBe(409);
+    expect((await rename(admin, '写错的 名字')).statusCode).toBe(200);
+    expect((await rename(buyer, '改对的名字')).statusCode).toBe(200);
+    expect((await rename(buyer, '改对的名字')).statusCode).toBe(200);
+    const d = (await pm.get(`/api/projects/${id}`)).json();
+    expect(d.project).toMatchObject({ name: '改对的名字', managerId: pmId });
+    expect(d.logs.filter((l: any) => l.label === '改名').map((l: any) => l.note)).toEqual(['写错的 名字 → 改对的名字', '写错的名字 → 写错的 名字']);
+    const stock = (await gm.get('/api/projects?all=1')).json().items.find((p: any) => p.isStock).id;
+    expect((await rename(gm, '别的', stock)).statusCode).toBe(400);
+    expect((await rename(gm, '没有', 999999)).statusCode).toBe(404);
+    // 旧名字空出来了，可以再用
+    const again = (await gm.post('/api/projects', { name: '写错的名字' })).json().id;
+    for (const x of [id, again]) await gm.post(`/api/projects/${x}/end`);
+  });
+});
+
 describe('上传和保存清单', () => {
   it('只读不存；别的项目经理、采购员、财务、仓管不能传', async () => {
     for (const c of [buyer, finance, keeper, pm2, staff]) {

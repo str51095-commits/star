@@ -64,6 +64,35 @@ async function approve() {
   await run(() => api.post(`/admin/users/${id}/approve`, { roles: roles.value }), '已通过，他现在可以登录了');
 }
 
+const rename = ref({ show: false, name: '' });
+function openRename() {
+  rename.value = { show: true, name: u.value!.name };
+}
+async function beforeRename(action: string) {
+  if (action !== 'confirm') return true;
+  const name = rename.value.name.trim();
+  if (!name) {
+    showToast('请填写姓名');
+    return false;
+  }
+  try {
+    await api.put(`/admin/users/${id}/name`, { name });
+  } catch (err) {
+    showToast({ message: errorMessage(err), duration: 3000 });
+    return false;
+  }
+  showToast({ message: '已改名', type: 'success' });
+  // 只换名字，不重新读整页，免得冲掉没保存的角色勾选
+  data.value!.user.name = name;
+  if (isSelf.value) await loadMe();
+  return true;
+}
+/** 改姓名写清楚从什么改成什么 */
+function logTitle(l: UserDetail['logs'][number]) {
+  const d = l.detail as { from?: string; to?: string } | null;
+  return l.action === 'rename' && d ? `${l.actionLabel}：${d.from} → ${d.to}` : l.actionLabel;
+}
+
 async function saveRoles() {
   if (!roles.value.length) {
     try {
@@ -139,6 +168,7 @@ async function copyTempPw() {
         <div class="name">
           {{ u.name }}
           <van-tag v-if="isSelf" type="primary" plain>我自己</van-tag>
+          <button type="button" class="nav-link plain rename" @click="openRename">改姓名</button>
         </div>
         <div class="muted">{{ u.phone }}</div>
         <div class="tags status-row">
@@ -168,7 +198,7 @@ async function copyTempPw() {
         </van-checkbox-group>
       </van-cell-group>
       <div class="hint">
-        总经理和管理员：权限一样，审批、管员工和系统，能看到全部；采购员：补价格、选供应商；财务：付款登记；仓管：验收入库、库存。
+        总经理和管理员：权限一样，审批、管员工和系统，能看到全部；采购员：补价格、选供应商；财务：付款登记；仓管：验收入库、库存；项目经理：上传自己项目的用料清单、领用，在项目页里指定。
       </div>
 
       <div class="actions">
@@ -213,7 +243,7 @@ async function copyTempPw() {
         <van-cell
           v-for="l in data!.logs"
           :key="l.id"
-          :title="l.actionLabel"
+          :title="logTitle(l)"
           :label="l.operator ? `操作人：${l.operator}` : undefined"
           :value="fmtTime(l.createdAt)"
         />
@@ -237,6 +267,11 @@ async function copyTempPw() {
       </div>
     </van-dialog>
 
+    <van-dialog v-model:show="rename.show" title="改姓名" show-cancel-button confirm-button-text="保存" :before-close="beforeRename">
+      <van-field v-model="rename.name" maxlength="20" autocomplete="off" placeholder="姓名" aria-label="姓名" />
+      <div class="hint">以前的单据也会跟着显示新名字。登录用的手机号不变。</div>
+    </van-dialog>
+
     <van-dialog v-model:show="tempPw.show" title="临时密码" confirm-button-text="我记下了">
       <div class="dialog-body">
         <div class="temp-pw">{{ tempPw.value }}</div>
@@ -257,6 +292,12 @@ async function copyTempPw() {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.rename {
+  flex: none;
+  margin-left: auto;
+  font-size: 15px;
+  font-weight: 400;
 }
 .status-row {
   margin: 10px 0;
