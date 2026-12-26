@@ -3,13 +3,13 @@ import { requireRole } from '../auth/guards.js';
 import type { DB } from '../db/index.js';
 import { buildReport, groupBy, parseRange, rangeText, statOrders, sumJson, total, type Group } from './service.js';
 
-/** 统计：只有总经理和管理员能看和导出 */
+/** 统计：总经理、管理员和财务能看和导出，采购员不能 */
 export async function statsRoutes(app: FastifyInstance, opts: { db: DB }) {
   const { db } = opts;
   const row = (g: Group) => ({ key: g.key, name: g.name, ...sumJson(g) });
 
   app.get('/', async (req) => {
-    requireRole(req, 'gm', 'admin');
+    requireRole(req, 'gm', 'finance');
     const orders = await statOrders(db, parseRange(req.query as Record<string, string | undefined>));
     return {
       total: sumJson(total(orders)),
@@ -20,7 +20,7 @@ export async function statsRoutes(app: FastifyInstance, opts: { db: DB }) {
   });
 
   app.get('/export', async (req, reply) => {
-    requireRole(req, 'gm', 'admin');
+    requireRole(req, 'gm', 'finance');
     const range = parseRange(req.query as Record<string, string | undefined>);
     const file = await buildReport(await statOrders(db, range), range);
     return reply

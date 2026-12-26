@@ -263,7 +263,7 @@ export interface Stats {
 }
 export interface SupplierStats {
   orders: number;
-  /** 金额只有总经理和管理员看得到，别人是空的 */
+  /** 金额只有总经理、管理员和财务看得到，采购员是空的 */
   amount: string | null;
   refund: string | null;
   unreceived: string | null;

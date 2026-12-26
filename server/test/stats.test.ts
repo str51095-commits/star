@@ -88,10 +88,10 @@ const supplier = async (id: number, c = gm) => (await c.get(`/api/suppliers/${id
 describe('统计', () => {
   let o1 = 0, o2 = 0, o3 = 0;
 
-  it('没有数据时全是 0；只有总经理和管理员能看和导出', async () => {
+  it('没有数据时全是 0；总经理、管理员和财务能看和导出，采购员不能', async () => {
     expect(await stats()).toEqual({ total: { orders: 0, approved: '0.00', paid: '0.00', refund: '0.00', unreceived: '0.00' }, month: [], project: [], supplier: [] });
-    for (const c of [gm, admin]) for (const u of ['', '/export']) expect((await c.get(`/api/stats${u}`)).statusCode).toBe(200);
-    for (const c of [staff, warehouse, buyer, finance]) for (const u of ['', '/export']) expect((await c.get(`/api/stats${u}`)).statusCode).toBe(403);
+    for (const c of [gm, admin, finance]) for (const u of ['', '/export']) expect((await c.get(`/api/stats${u}`)).statusCode).toBe(200);
+    for (const c of [staff, warehouse, buyer]) for (const u of ['', '/export']) expect((await c.get(`/api/stats${u}`)).statusCode).toBe(403);
     expect((await new Client(ctx.app).get('/api/stats')).statusCode).toBe(401);
   });
 
@@ -137,13 +137,11 @@ describe('统计', () => {
     expect(r.statusCode).toBe(200);
     expect((await stats()).total.refund).toBe('90.00');
     expect((await supplier(s1)).refund).toBe('90.00');
-    // 采购员和财务看得到次数和比率，看不到金额
-    for (const c of [buyer, finance]) {
-      const mine = await supplier(s1, c);
-      expect(mine).toMatchObject({ amount: null, refund: null, unreceived: null });
-      expect(mine.orders).toBeGreaterThan(0);
-    }
-    expect((await supplier(s1, admin)).amount).not.toBeNull();
+    // 采购员看得到次数和比率，看不到金额
+    const mine = await supplier(s1, buyer);
+    expect(mine).toMatchObject({ amount: null, refund: null, unreceived: null });
+    expect(mine.orders).toBeGreaterThan(0);
+    for (const c of [admin, finance]) expect((await supplier(s1, c)).amount).not.toBeNull();
     const refundId = (await ctx.db.selectFrom('refunds').select('id').executeTakeFirstOrThrow()).id;
     expect((await finance.post(`/api/orders/${o1}/refunds/${refundId}/void`, { reason: '填错' })).statusCode).toBe(200);
     expect((await stats()).total.refund).toBe('0.00');

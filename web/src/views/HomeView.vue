@@ -14,6 +14,7 @@ const error = ref('');
 
 const isAdmin = computed(() => hasRole('admin'));
 const canProjects = computed(() => hasRole('gm', 'buyer', 'admin'));
+const canStats = computed(() => hasRole('gm', 'finance'));
 const canUnreceived = computed(() => hasRole('gm', 'buyer', 'finance'));
 const unreceived = ref<Unreceived | null>(null);
 const canStocktake = computed(() => hasRole('gm', 'buyer', 'finance', 'warehouse'));
@@ -118,7 +119,7 @@ const bigButtons = [
 
       <div class="section-title">资料</div>
       <van-cell-group inset>
-        <van-cell v-if="isAdmin" title="统计报表" icon="bar-chart-o" is-link to="/stats" />
+        <van-cell v-if="canStats" title="统计报表" icon="bar-chart-o" is-link to="/stats" />
         <van-cell v-if="canProjects" title="项目管理" icon="location-o" is-link to="/projects" />
         <van-cell title="物资库（看历史价格）" icon="cluster-o" is-link to="/materials" />
         <van-cell title="供应商" icon="shop-o" is-link to="/suppliers" />

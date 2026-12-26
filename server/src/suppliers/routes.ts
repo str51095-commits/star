@@ -157,9 +157,9 @@ export async function supplierRoutes(app: FastifyInstance, opts: { db: DB; stora
       : null;
     // 收款账户不属于公开档案：采购员看后 4 位，财务、总经理和管理员看完整的
     const accounts = canStats ? await supplierAccounts(db, auth, box, id) : null;
-    // 采购员和财务看次数、准时率、合格率和评分，花了多少钱只给总经理和管理员看
+    // 采购员看次数、准时率、合格率和评分，花了多少钱只给总经理、管理员和财务看
     const stats = canStats ? await supplierStats(db, id) : null;
-    const hideMoney = !hasRole(auth, 'gm', 'admin') && { amount: null, refund: null, unreceived: null };
+    const hideMoney = !hasRole(auth, 'gm', 'finance') && { amount: null, refund: null, unreceived: null };
     return {
       stats: stats && { ...stats, ...hideMoney },
       accounts,
