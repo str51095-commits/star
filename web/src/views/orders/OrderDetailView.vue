@@ -246,8 +246,7 @@ const ensureId = async () => o.value.id;
         <van-button v-if="d.can.void" block round plain type="danger" @click="voidOpen = true">作废这张单</van-button>
       </div>
 
-      <div v-if="d.can.approveBlockedSelf" class="bottom-bar muted">这张单是你自己提交的，不能自己审批，要等另一位总经理或管理员批。</div>
-      <div v-else-if="d.can.approve" class="bottom-bar">
+      <div v-if="d.can.approve" class="bottom-bar">
         <van-button round plain type="danger" :disabled="!!busy" @click="rejectOpen = true">驳回</van-button>
         <van-button round type="primary" :loading="busy === 'approve'" @click="approve">批准</van-button>
       </div>

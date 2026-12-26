@@ -285,7 +285,6 @@ export interface PendingRow {
   total: string;
   submittedAt: string;
   flags: OrderFlags;
-  self: boolean;
   batch: boolean;
 }
 
@@ -391,7 +390,7 @@ export interface OrderDetail {
     receipts: OrderFile[] | null;
   };
   logs: Array<{ id: number; action: string; label: string; by: string | null; at: string; detail: Record<string, unknown> | null }>;
-  can: Record<'edit' | 'handoff' | 'remove' | 'approve' | 'approveBlockedSelf' | 'revise' | 'void' | 'delivery' | 'files' | 'copy' | 'pay' | 'voidPayment' | 'receipts', boolean>;
+  can: Record<'edit' | 'handoff' | 'remove' | 'approve' | 'revise' | 'void' | 'delivery' | 'files' | 'copy' | 'pay' | 'voidPayment' | 'receipts', boolean>;
 }
 
 export interface OrderForm {

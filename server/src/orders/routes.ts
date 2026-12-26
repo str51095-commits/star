@@ -301,21 +301,6 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
     return rows.map((r) => ({ date: todayCN(r.submitted_at!), user: r.user, material: fullName(r), quantity: `${trimDecimal(r.quantity)} ${r.stock_unit}` }));
   }
 
-  /** 不能审批自己提交的单，所以至少要有另外一位总经理或管理员，不然这张单永远没人能批 */
-  async function assertApprover(trx: Trx, submitters: number[]) {
-    const other = await trx
-      .selectFrom('users as u')
-      .innerJoin('user_roles as r', 'r.user_id', 'u.id')
-      .select('u.id')
-      .where('u.status', '=', 'active')
-      .where('r.role', 'in', ['gm', 'admin'])
-      .where('r.revoked_at', 'is', null)
-      .where('u.id', 'not in', submitters)
-      .limit(1)
-      .executeTakeFirst();
-    if (!other) throw badRequest('不能审批自己提交的单，现在又没有别的总经理或管理员能审批。请先在员工管理里再设一位总经理或管理员');
-  }
-
   app.post('/:id/submit', async (req) => {
     const auth = requireUser(req);
     const id = idParam(req);
@@ -325,7 +310,6 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
       assertEditable(auth, o, b.rev);
       const r = await resolveContent(trx, b.content, true);
       const { lines, freight, total } = checkSubmit(r, b.content);
-      await assertApprover(trx, [o.created_by, auth.userId]);
       const ids = lines.map((l) => l.id);
       if (!b.confirmDuplicate) {
         const duplicates = await recentSame(trx, id, r.project!.id, ids);
@@ -477,7 +461,6 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
         total: yuan(o.total),
         submittedAt: o.submitted_at,
         flags,
-        self: can.approveBlockedSelf,
         batch: can.approve && !needsSingle(flags),
       });
     }
@@ -490,7 +473,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: DB; storage:
       const o = await lockOrder(trx, id, auth);
       if (o.status !== 'pending') throw stale(o);
       if (o.version !== version) throw conflict('这张单重新提交过，内容可能变了，请刷新后再看');
-      if (!permissions(auth, o).approve) throw forbidden('不能审批自己提交的单据');
+      if (!permissions(auth, o).approve) throw forbidden();
       const supplier = await trx.selectFrom('suppliers').selectAll().where('id', '=', o.supplier_id!).forUpdate().executeTakeFirstOrThrow();
       const lines = await pendingLines(trx, o);
       const flags = flagsOf(o, supplier.status, lines);
@@ -919,9 +902,6 @@ export async function orderTodos(db: DB, auth: AuthInfo) {
       .selectFrom('purchase_orders')
       .select([sql<number>`count(*)`.as('n'), sql<number>`coalesce(sum(urgent), 0)`.as('urgent')])
       .where('status', '=', 'pending')
-      // 自己提交的不能自己批，不算
-      .where('created_by', '!=', auth.userId)
-      .where('submitted_by', '!=', auth.userId)
       .executeTakeFirstOrThrow();
     if (Number(r.n)) {
       const u = Number(r.urgent);

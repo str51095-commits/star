@@ -190,16 +190,6 @@ describe('单据的消息', () => {
     expect((await finance.get('/api/todos')).json().items[0]).toMatchObject({ title: '1 张单待付款' });
     await clear();
   });
-  it('总经理自己提交的单，发给管理员审批', async () => {
-    const c = content();
-    const d = (await gm.post('/api/orders', { clientKey: `notify-key-${++seq}`, content: c })).json();
-    expect((await gm.post(`/api/orders/${d.id}/submit`, { rev: 1, content: c, confirmDuplicate: true })).statusCode).toBe(200);
-    await drain();
-    // 管理员是推送账号本人，不带好友令牌
-    expect(sent.map((m) => [m.to, m.title.split('｜')[0]])).toEqual([[null, '待审批']]);
-    expect((await admin.post(`/api/orders/${d.id}/reject`, { version: 1, reason: '测试' })).statusCode).toBe(200);
-    await clear();
-  });
   it('没提交成功的不发', async () => {
     const n = (await all()).length;
     const d = (await staff.post('/api/orders', { clientKey: `notify-key-${++seq}`, content: content() })).json();

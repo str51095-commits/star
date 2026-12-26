@@ -90,8 +90,7 @@ async function approve() {
               <van-tag v-if="o.flags.newSupplier" type="primary" size="medium">新供应商</van-tag>
               <van-tag v-if="o.flags.overRise" type="danger" plain size="medium">涨价超过 10%</van-tag>
               <span v-if="o.flags.maxPct && o.flags.maxPct !== '0.0'" class="small" :class="o.flags.maxPct.startsWith('+') ? 'up' : 'down'">比上次 {{ o.flags.maxPct }}%</span>
-              <span v-if="o.self" class="small muted">自己提交的，不能自己批</span>
-              <span v-else-if="!o.batch" class="small link">单张查看 ›</span>
+              <span v-if="!o.batch" class="small link">单张查看 ›</span>
             </div>
           </div>
         </div>
