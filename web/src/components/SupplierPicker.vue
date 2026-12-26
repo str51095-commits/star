@@ -9,7 +9,8 @@ import SupplierEditView from '../views/suppliers/SupplierEditView.vue';
 
 type Picked = Pick<SupplierRow, 'id' | 'name' | 'status'>;
 const show = defineModel<boolean>('show', { required: true });
-defineProps<{ frequent: OrderForm['suppliers'] }>();
+/** preset：从合同里读出来的内容，打开后直接新增或先搜这个名字 */
+const props = defineProps<{ frequent: OrderForm['suppliers']; preset?: { create: boolean; name: string; contact: string; phone: string } | null }>();
 const emit = defineEmits<{ pick: [s: Picked] }>();
 
 const q = ref('');
@@ -21,8 +22,9 @@ watch(
 );
 watch(show, (v) => {
   if (!v) return;
-  creating.value = false;
-  if (q.value) q.value = '';
+  creating.value = props.preset?.create ?? false;
+  const first = props.preset?.name ?? '';
+  if (q.value !== first) q.value = first;
   else void list.reload();
 });
 
@@ -46,7 +48,7 @@ async function created(id: number) {
 
 <template>
   <van-popup v-model:show="show" position="bottom" round closeable class="picker">
-    <SupplierEditView v-if="creating" embedded :initial-name="q" @created="created" @close="creating = false" />
+    <SupplierEditView v-if="creating" embedded :initial-name="q" :initial-contact="preset?.contact" :initial-phone="preset?.phone" @created="created" @close="creating = false" />
     <template v-else>
       <div class="sheet-title">选择供应商</div>
       <van-search v-model="q" placeholder="搜公司名称、主营物资或拼音首字母" shape="round" />

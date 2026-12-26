@@ -17,9 +17,13 @@ FROM ${NODE_IMAGE} AS server
 ARG NPM_REGISTRY=https://registry.npmmirror.com
 WORKDIR /src/server
 COPY server/package.json server/package-lock.json ./
+# 识字组件只用 CPU，不去下载几百 MB 的显卡文件
+ENV ONNXRUNTIME_NODE_INSTALL=skip ONNXRUNTIME_NODE_INSTALL_CUDA=skip
 RUN npm ci --no-audit --no-fund --registry=${NPM_REGISTRY}
 COPY server/ ./
-RUN npm run build && npm prune --omit=dev --no-audit --no-fund
+RUN npm run build && npm prune --omit=dev --no-audit --no-fund \
+  && cd node_modules/onnxruntime-node/bin/napi-v6 && rm -rf darwin win32 \
+  && find linux -mindepth 1 -maxdepth 1 ! -name "$(node -p process.arch)" -exec rm -rf {} +
 
 # ---- 第 3 步：运行环境（只放运行需要的东西）----
 FROM ${NODE_IMAGE}

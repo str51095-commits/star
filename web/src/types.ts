@@ -422,3 +422,27 @@ export interface PushRow {
   user: string;
   orderNo: string | null;
 }
+
+/** 从合同里读出来的内容；没读出来的是空的 */
+export interface ContractItem {
+  name: string;
+  spec: string;
+  unit: string;
+  quantity: string;
+  unitPrice: string;
+  amount: string;
+  /** 数量 × 单价 和合同金额是否一致 */
+  matches: boolean | null;
+  match: Pick<MaterialRow, 'id' | 'name' | 'spec' | 'priceUnit' | 'stockUnit' | 'unitsPerStock'> | null;
+}
+export interface ContractResult {
+  source: 'text' | 'ocr';
+  truncated: boolean;
+  supplier: { name: string; contact: string; phone: string; match: { id: number; name: string; status: SupplierStatus } | null };
+  items: ContractItem[];
+  total: string;
+  totalMatches: boolean | null;
+  freight: string;
+  freightNote: string;
+  expectedOn: string | null;
+}

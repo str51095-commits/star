@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { showConfirmDialog, showToast } from 'vant';
 import PageHeader from '../../components/PageHeader.vue';
 import CompareLine from '../../components/CompareLine.vue';
+import ContractReader, { type ContractFill } from '../../components/ContractReader.vue';
 import MaterialPicker from '../../components/MaterialPicker.vue';
 import OrderFiles from '../../components/OrderFiles.vue';
 import PriceHistory from '../../components/PriceHistory.vue';
@@ -360,6 +361,21 @@ function pickMaterial(m: MaterialInfo) {
 }
 const historyId = ref(0);
 
+/** 用合同里读出来的内容，换掉现在的供应商和物资；其他已经填好的不动 */
+function fillFromContract(r: ContractFill) {
+  if (r.supplier) pickSupplier(r.supplier);
+  else {
+    // 没选供应商时不能留着原来那家：物资是这份合同的，价格会记到别人名下
+    supplier.value = null;
+    c.supplierId = null;
+  }
+  for (const i of r.items) materials.set(i.material.id, i.material);
+  c.items = r.items.map((i) => ({ materialId: i.material.id, unitPrice: i.unitPrice, quantity: i.quantity, unitKey: unitKey(i.material) }));
+  if (r.freight) c.freight = r.freight;
+  if (r.expectedOn && !c.expectedOn) c.expectedOn = r.expectedOn;
+  void refreshCompare();
+}
+
 // ---------- 金额 ----------
 const lines = computed(() =>
   c.items.map((i) => {
@@ -478,6 +494,7 @@ const title = computed(() => ({ to_fill: '补充采购单', rejected: '修改采
       <van-notice-bar v-else-if="status === 'to_fill'" wrapable :scrollable="false">{{ creator }} 请你补充供应商和价格，补好后提交审批。</van-notice-bar>
       <van-notice-bar v-else-if="status === 'revising'" wrapable :scrollable="false">改完要重新提交审批。</van-notice-bar>
 
+      <ContractReader :form="form" :filled="c.items.length > 0" @fill="fillFromContract" />
       <van-cell-group inset class="group">
         <van-cell v-if="isNew && !c.items.length" title="从以前的单据复制（再来一单）" icon="replay" is-link to="/orders" />
         <van-cell title="项目" is-link :value="project?.name ?? '请选择'" :class="{ blank: !project }" @click="openProjects" />

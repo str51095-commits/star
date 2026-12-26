@@ -10,11 +10,11 @@ import type { SupplierDetail } from '../../types';
 const route = useRoute();
 const router = useRouter();
 /** embedded：在填单页的弹窗里当场新增，只填全称、联系人和电话 */
-const props = defineProps<{ embedded?: boolean; initialName?: string }>();
+const props = defineProps<{ embedded?: boolean; initialName?: string; initialContact?: string; initialPhone?: string }>();
 const emit = defineEmits<{ created: [id: number]; close: [] }>();
 const id = props.embedded ? 0 : Number(route.params.id) || 0;
 const full = !props.embedded && hasRole('buyer', 'admin');
-const form = reactive({ name: props.initialName ?? '', contact: '', phone: '', creditCode: '', address: '', mainProducts: '', invoiceInfo: '' });
+const form = reactive({ name: props.initialName ?? '', contact: props.initialContact ?? '', phone: props.initialPhone ?? '', creditCode: '', address: '', mainProducts: '', invoiceInfo: '' });
 const loading = ref(!!id);
 const saving = ref(false);
 const loadError = ref('');

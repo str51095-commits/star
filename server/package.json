@@ -16,12 +16,17 @@
     "@fastify/cookie": "^11.1.5",
     "@fastify/rate-limit": "^11.3.0",
     "@fastify/static": "^11.0.0",
+    "@gutenye/ocr-models": "^1.4.2",
+    "@napi-rs/canvas": "^1.2.1",
     "bcryptjs": "^3.0.3",
     "cos-nodejs-sdk-v5": "^3.0.0",
     "exceljs": "^4.4.0",
     "fastify": "^5.12.9",
+    "jszip": "^3.10.2",
     "kysely": "^0.29.9",
     "mysql2": "^3.27.0",
+    "onnxruntime-node": "1.24.3",
+    "pdfjs-dist": "^6.5.438",
     "pinyin-pro": "^3.29.5",
     "zod": "^4.6.7"
   },
@@ -35,6 +40,7 @@
     "exceljs": {
       "uuid": "^11.1.1",
       "unzipper": "^0.12.5"
-    }
+    },
+    "adm-zip": "^0.6.0"
   }
 }

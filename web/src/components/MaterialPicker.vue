@@ -8,7 +8,8 @@ import type { MaterialDetail, MaterialRow } from '../types';
 import MaterialEditView from '../views/materials/MaterialEditView.vue';
 
 const show = defineModel<boolean>('show', { required: true });
-const props = defineProps<{ frequent: MaterialRow[]; used: number[] }>();
+/** preset：从合同里读出来的内容，打开后直接新增或先搜这个名字 */
+const props = defineProps<{ frequent: MaterialRow[]; used: number[]; preset?: { create: boolean; name: string; spec: string; unit: string } | null }>();
 const emit = defineEmits<{ pick: [m: MaterialInfo] }>();
 
 const q = ref('');
@@ -20,8 +21,9 @@ watch(
 );
 watch(show, (v) => {
   if (!v) return;
-  creating.value = false;
-  if (q.value) q.value = '';
+  creating.value = props.preset?.create ?? false;
+  const first = props.preset?.name ?? '';
+  if (q.value !== first) q.value = first;
   else void list.reload();
 });
 
@@ -46,7 +48,7 @@ async function created(id: number) {
 
 <template>
   <van-popup v-model:show="show" position="bottom" round closeable class="picker">
-    <MaterialEditView v-if="creating" embedded :initial-name="q" @created="created" @close="creating = false" />
+    <MaterialEditView v-if="creating" embedded :initial-name="q" :initial-spec="preset?.spec" :initial-unit="preset?.unit" @created="created" @close="creating = false" />
     <template v-else>
       <div class="sheet-title">选择物资</div>
       <van-search v-model="q" placeholder="搜名称、规格、别名或拼音首字母" shape="round" />

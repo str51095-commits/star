@@ -10,6 +10,8 @@ import { adminUserRoutes } from './admin/users.js';
 import { authRoutes } from './auth/routes.js';
 import { loadAuth, SESSION_COOKIE } from './auth/session.js';
 import type { Config } from './config.js';
+import { contractRoutes } from './contracts/routes.js';
+import { readInChild, type ContractReader } from './contracts/run.js';
 import type { DB } from './db/index.js';
 import { attachmentRoutes } from './files/attachments.js';
 import { cosStorage, type FileStorage } from './files/storage.js';
@@ -34,9 +36,11 @@ export interface BuildOptions {
   logger?: boolean;
   /** 附件存放处；不传就按配置用腾讯云 COS，测试时用内存代替 */
   storage?: FileStorage | null;
+  /** 读合同的办法；测试时可以换掉 */
+  readContract?: ContractReader;
 }
 
-export async function buildApp({ config, db, logger = false, storage = cosStorage(config.cos) }: BuildOptions): Promise<FastifyInstance> {
+export async function buildApp({ config, db, logger = false, storage = cosStorage(config.cos), readContract = readInChild }: BuildOptions): Promise<FastifyInstance> {
   const box = new SecretBox(config.dataEncryptionKey);
   const app = Fastify({
     logger: logger ? { level: 'info' } : false,
@@ -110,6 +114,7 @@ export async function buildApp({ config, db, logger = false, storage = cosStorag
   await app.register(orderRoutes, { prefix: '/api/orders', db, storage, box });
   await app.register(paymentRoutes, { prefix: '/api/orders', db, storage, box });
   await app.register(attachmentRoutes, { prefix: '/api/attachments', db, storage });
+  await app.register(contractRoutes, { prefix: '/api/contracts', db, read: readContract });
   await app.register(importRoutes, { prefix: '/api/imports', db });
   await app.register(notifyCallbackRoutes, { prefix: CALLBACK_PREFIX, db });
   await app.register(pushAdminRoutes, { prefix: '/api/admin/push', db });
